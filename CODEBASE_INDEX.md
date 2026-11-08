@@ -8,7 +8,8 @@
 - Entry point: `src/main.ts`.
 - Runtime surface: full-window WebGL canvas plus lightweight HTML HUD.
 - Build config: `vite.config.js` keeps the expected Three.js bundle warning quiet and pins strict local ports.
-- Dedicated ports: Vite server `5175`, reserved logging/debug receiver `5176`, preview `4175`.
+- Configured local ports: Vite server `5175`, logging/debug receiver `5176`, preview `4175`; check the central port registry before starting them.
+- Project context: [current handoff](WORKING_MEMORY.md) and [durable notes](CRYSTALIZED_MEMORY.md).
 
 ## Main Files
 
@@ -23,12 +24,14 @@
 - `src/town.ts` owns terrain, roads, a large low-cost base ground plane, more detailed low-poly building/office models, destructible town props, staged structural damage, pressure bursts, rotating per-frame simulation budgets, frame-budgeted debris particle/chunk emissions, persistent capped ground scars, height-shaded terrain-profiled procedural town chunks, placement reservations for roads/intersections/center-town overlap, continuous 5x5 chunk loading around the tornado, spatial buckets for nearby destructible simulation, quality-scaled full-model promotion near storm interaction, phase-blended distance render LOD, lift thresholds, suction response, and destroyed ratio.
 - `src/input.ts` translates keyboard, desktop pointer-drag, and mobile on-screen joystick steering into a normalized movement vector. Add `?mobileControls` or `?noMobileControls` locally to force a control mode during browser testing.
 - `src/ui.ts` updates the level tracker, HUD, growth bar, timer, and short storm messages.
+- `src/playerChangelog.ts` is the player-facing release-note source; `src/releaseNotes.ts` renders it in the mode-select dialog.
 - `src/globals.d.ts` declares local browser diagnostics hooks used by the smoke tests.
 - `scripts/debug-log-server.mjs` runs the optional `127.0.0.1:5176` JSONL log receiver and exposes `/health`, `/log`, and `/recent` for live debugging.
 - `scripts/verify-render.mjs` runs a Playwright smoke test against a live dev server, saves screenshots, and verifies high-category radius/camera scaling, level UI, minimum-duration level pacing, level advancement, active post-processing diagnostics, capped pixel ratio, capped debris/effects, render LOD, terrain-profile variation, generated prop placement, and town simulation culling through the local `window.__townfallGame` hook.
 
 ## Common Change Targets
 
+- With each production release, add the newest player-visible changes to `src/playerChangelog.ts` in plain language, keeping previous entries below them. This source is separate from technical history and is bundled into the game.
 - Adjust tornado progression in `src/categoryProgression.ts`; adjust tornado feel in `src/tornado.ts`: diameter `radius`, `pullRadius`, `liftLimit`, `speed`, `pullStrength`, smoky funnel texture, and stacked funnel-section wobble.
 - Add or tune destructible object types and building detail in `src/town.ts`: creation helpers plus `massRequired`, `points`, `growth`, `radius`, staged damage roles, level density, loaded chunk radius, world base ground size, spatial simulation cell size, render LOD radii, terrain profile weights, road/intersection placement reservations, and procedural chunk placement.
 - Tune far-town proxy capacities, simple LOD shapes, proxy phase-in scaling, and instanced road stripe behavior in `src/townInstancing.ts`.

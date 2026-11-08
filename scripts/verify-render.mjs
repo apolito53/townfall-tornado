@@ -107,6 +107,22 @@ try {
       errors.push(`${viewport.name}: start screen was not visible before choosing a mode`);
     }
 
+    const notesButton = page.getByRole('button', { name: 'What’s new' });
+    const notesDialog = page.getByRole('dialog', { name: 'What’s new' });
+    await notesButton.click();
+    if (!await notesDialog.isVisible() || await notesDialog.locator('li').count() === 0) {
+      errors.push(`${viewport.name}: release notes did not open with player-facing changes`);
+    }
+    await page.keyboard.press('Escape');
+    if (await notesDialog.isVisible() || !await notesButton.evaluate((button) => document.activeElement === button)) {
+      errors.push(`${viewport.name}: Escape did not close the release notes and restore focus`);
+    }
+    await notesButton.click();
+    await notesDialog.getByRole('button', { name: 'Close' }).click();
+    if (await notesDialog.isVisible() || !await page.locator('#start-screen').isVisible()) {
+      errors.push(`${viewport.name}: closing release notes did not return to mode select`);
+    }
+
     const startInputState = await page.evaluate(() => ({
       enabled: window.__townfallDiagnostics?.mobileControlsEnabled,
       hidden: document.querySelector('#mobile-joystick')?.hidden,

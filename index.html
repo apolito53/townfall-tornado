@@ -64,7 +64,23 @@
               </div>
             </div>
           </div>
+
+          <div class="start-screen__footer">
+            <button id="release-notes-button" class="release-notes-link" type="button">What’s new</button>
+          </div>
         </div>
+
+        <dialog id="release-notes-dialog" class="release-notes" aria-labelledby="release-notes-title">
+          <div class="release-notes__header">
+            <div>
+              <span>Townfall Tornado</span>
+              <h2 id="release-notes-title">What’s new</h2>
+            </div>
+            <button id="release-notes-close" type="button" autofocus>Close</button>
+          </div>
+          <p class="release-notes__intro">A little history from the eye of the storm.</p>
+          <div id="release-notes-list"></div>
+        </dialog>
       </section>
 
       <section class="level-tracker" aria-label="Level objective">

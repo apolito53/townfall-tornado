@@ -1,8 +1,10 @@
 import { Game } from './game';
 import { initDebugLogger } from './debugLogger';
+import { initReleaseNotes } from './releaseNotes';
 import './styles.css';
 
 initDebugLogger();
+initReleaseNotes();
 
 const game = new Game({
   canvas: document.querySelector('#game-canvas'),
