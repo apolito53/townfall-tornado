@@ -1,0 +1,524 @@
+// Only this shell knows about the DOM. Physics and controller input run at
+// 60 Hz. The recording stores steering samples, not a video or scene copies.
+function townfall(){
+  const $=id=>document.getElementById(id);
+  const clamp=(v,a,b)=>Math.min(b,Math.max(a,v)), TAU=Math.PI*2;
+  const money=n=>'$'+Math.round(n).toLocaleString('en-US');
+  const shortMoney=n=>n>=1e6?'$'+(n/1e6).toFixed(2)+'M':money(n);
+  const display=$('display'), coarse=matchMedia('(pointer:coarse)').matches||navigator.maxTouchPoints>0;
+  const town=makeTown(53), renderer=makeRenderer(display), audio=new StormAudio();
+  const stash=(key,val)=>{try{if(val===undefined)return localStorage.getItem('tf53.'+key); localStorage.setItem('tf53.'+key,val)}catch{}};
+  const bind=(id,f)=>$(id).addEventListener('click',e=>{e.currentTarget.blur();f()});
+  const drawText=(id,v)=>{if($(id).textContent!==String(v))$(id).textContent=v};
+  const keys=new Set(), pulses=new Float32Array(16);
+  let s, state='init', mode='challenge', selected=0, muted=stash('mute')==='true', menuTime=4;
+  let yaw=0,zoom=1,pitch=28, chase=false,eye=null,camTime=0,shot=0, hide=false;
+  let quality=coarse?.52:.85,scale=coarse?.78:1, average=.016,frameTime=0, lastFrame=0,acc=0;
+  let flash=0,nextFlash=7,strike=-10,shudder=0, timer=0, lastToast=0, toastP=0;
+  let joystick=null, orbit=null, press=false, clickBurst=false, pausedFrom='playing',viewDirty=true;
+  let runTick=0, record=[], playback=false, assisted=false, nextMap=0;
+  const trace=[], now=()=>performance.now()*.001;
+  const endTicks=180*60;
+  const sites=[[0,485],[0,82],[92,93],[0,336],[-318,92],[-96,513]];
+  const fmtTime=t=>Math.floor(t/60)+':'+String(Math.floor(t%60)).padStart(2,'0');
+  const launchCursor=()=>{acc=0;lastFrame=now();viewDirty=true};
+  const initBtn=(id,n)=>{
+    const btn=document.createElement('button');btn.innerText='EF'+n;
+    btn.onclick=()=>{
+      if(id==='editLevel'){s.setLevel(n);eye=null;viewDirty=true}
+      else selected=n;
+      syncLevels();btn.blur();
+    };
+    $(id).append(btn);
+  };
+  function syncLevels(){
+    for(const id of ['startLevel','editLevel']){
+      Array.from($(id).children).forEach((b,i)=>b.setAttribute('aria-pressed',i===(id==='editLevel'?s.level:selected)));
+    }
+  }
+  for(let i=0;i<=5;i++){initBtn('startLevel',i);initBtn('editLevel',i)}
+  function setMode(m){
+    mode=m;const free=m==='roam';
+    for(const id of ['challenge','roam'])$(id).setAttribute('aria-pressed',m===id);
+    $('startLevel').hidden=$('spawn').hidden=!free;
+    $('modeInfo').hidden=free;
+    drawText('best',free?'UNLIMITED':Number(stash('best'))?'BEST '+shortMoney(stash('best')):Number(stash('assist'))?'AUTO '+shortMoney(stash('assist')):'03:00  /  EF0');
+    syncLevels();
+  }
+  function sound(){
+    $('audio').querySelector('use').setAttribute('href',muted?'#mute':'#volume');
+    $('audio').setAttribute('aria-pressed',!muted);
+    if(muted||state!=='playing')audio.mute();else audio.start();
+  }
+  function screen(name){
+    state=name;
+    $('cover').hidden=true;
+    $('menu').hidden=name!=='menu';
+    $('controls').hidden=!['menu','playing'].includes(name)||hide;
+    $('hud').hidden=name!=='playing'||hide;
+    $('hiddenHud').hidden=name!=='playing'||!hide;
+    $('pause').hidden=name!=='playing';
+    $('overlay').hidden=name==='playing'||name==='menu';
+    $('overlay').scrollTop=0;
+    release();
+    sound();launchCursor();
+  }
+  function reset(level){
+    s=new StormSim(town);s.setLevel(level);
+    yaw=0;chase=false;eye=null;camTime=0;shot=0;hide=false;playback=false;
+    renderer.clear();trace.length=0;nextMap=0;runTick=0;assisted=false;
+    timer=0;strike=-10;lastToast=0;nextFlash=6.7;shudder=0;pulses.fill(0);flash=0;
+    $('alert').style.opacity=0;
+    syncCamera();
+  }
+  function home(){reset(2);setMode(mode);screen('menu')}
+  function play(replay=false){
+    audio.reset();
+    reset(mode==='roam'?selected:0);
+    if(mode==='roam')[s.x,s.z]=sites[$('site').selectedIndex];
+    playback=replay;
+    if(!replay)record=[];
+    else chase=true;
+    syncCamera();
+    screen('playing');hud();
+  }
+  function toast(msg,secs=1.6,priority=1){
+    if(priority<toastP&&s.time<lastToast)return;
+    lastToast=s.time+secs;toastP=priority;
+    drawText('alert',msg);$('alert').style.opacity='1';
+  }
+  function cameraSettings(){
+    zoom=Number($('zoom').value)/100;pitch=Number($('pitch').value);
+    viewDirty=true;
+  }
+  function qualitySettings(){
+    const k=$('quality').value;
+    [quality,scale]=({low:[0,.63],med:[.52,.83],high:[1,1],auto:coarse?[.52,.78]:[.83,1]})[k];
+    average=.016;stash('quality',k);viewDirty=true;
+  }
+  function syncCamera(){
+    $('feed').hidden=!chase;
+    $('camera').setAttribute('aria-pressed',chase);
+    $('camera').querySelector('span').textContent=chase?'Aerial':'Chaser';
+    eye=null;camTime=0;viewDirty=true;
+  }
+  function toggleCamera(){
+    if(state!=='playing')return;
+    chase=!chase;syncCamera();
+    if(chase)toast(playback?'Roadside replay':$('follow').checked?'Auto chase · steer to override':'Chaser • north is up',1.7,2);
+  }
+  function stats(id){
+    $(id).innerHTML=[[s.stats.buildings,'Buildings'],[s.stats.cars,'Cars'],[s.stats.vehicleHits,'Car hits']].map(([v,k])=>'<div><b>'+v+'</b><small>'+k+'</small></div>').join('');
+  }
+  function pause(){
+    if(state==='paused'){resume();return}
+    if(state!=='playing'&&state!=='menu')return;
+    pausedFrom=state;
+    const menu=state==='menu';
+    $('result').hidden=true;$('prefs').hidden=false;
+    $('liveStats').hidden=menu;if(!menu)stats('liveStats');
+    $('restart').hidden=menu;$('exit').hidden=menu;
+    $('editLevel').hidden=menu||mode!=='roam';
+    drawText('title',menu?'Storm controls':'Storm paused');
+    drawText('eyebrow',menu?'Prairie County':(playback?'Replay':mode==='roam'?'Free roam':'Outbreak')+' / '+money(s.score));
+    drawText('resume',menu?'Back':playback?'Resume replay':'Resume');
+    drawText('restart',playback?'Restart replay':'Restart');
+    drawText('exit','Main menu');
+    syncLevels();screen('paused');
+  }
+  function resume(){
+    if(state==='result'){play();return}
+    if(state==='paused'){screen(pausedFrom);if(state==='playing')hud()}
+  }
+  function finish(){
+    const key=assisted?'assist':'best';
+    const pb=s.score>Number(stash(key)||0)&&!playback;
+    if(pb)stash(key,s.score);
+    hide=false;
+    drawText('eyebrow',playback?'Chaser replay':assisted?(pb?'New assisted record':'Assisted • final survey'):pb?'New county record':'Outbreak • final survey');
+    drawText('title',money(s.score));
+    drawText('outcome','EF'+s.level+'  /  '+s.mph+' mph  /  '+s.stats.peakCombo+' hit chain. '+(s.level===5?'You reached the strongest class.':'Reach EF5 by stringing together longer runs through town.'));
+    $('result').hidden=false;$('prefs').hidden=true;
+    $('restart').hidden=false;$('exit').hidden=false;
+    drawText('resume','Play again');drawText('restart','Watch replay');drawText('exit','Main menu');
+    screen('result');
+    stats('resultStats');map(true);
+  }
+  function release(){
+    keys.clear();joystick=orbit=null;press=clickBurst=false;
+    $('nub').style.transform='none';
+  }
+  function stick(e){
+    const b=$('stick').getBoundingClientRect(), touch=e.pointerType!=='mouse';
+    const center=touch&&b.width&&e.clientY>b.top-60&&e.clientX<b.right+50;
+    const x=center?b.left+b.width*.5:e.clientX;
+    const y=center?b.top+b.height*.5:e.clientY;
+    joystick={id:e.pointerId,x,y,ax:0,az:0,touch};
+    if(center)drag(e);
+    else if(!touch){joystick.x=innerWidth/2;joystick.y=innerHeight*.6;drag(e)}
+  }
+  function drag(e){
+    if(joystick?.id===e.pointerId){
+      const j=joystick, x=e.clientX-j.x,y=e.clientY-j.y;
+      const d=Math.hypot(x,y),den=Math.max(d,j.touch?44:65);
+      j.ax=d>4?x/den:0;j.az=d>4?y/den:0;
+      $('nub').style.transform='translate('+j.ax*35+'px,'+j.az*35+'px)';
+    }else if(orbit?.id===e.pointerId){
+      yaw-=.006*(e.clientX-orbit.x);
+      $('pitch').value=clamp(pitch+(e.clientY-orbit.y)*.25,10,67);
+      cameraSettings();orbit.x=e.clientX;orbit.y=e.clientY;
+    }
+  }
+  display.oncontextmenu=e=>e.preventDefault();
+  display.onpointerdown=e=>{
+    if(state!=='playing')return;
+    display.setPointerCapture(e.pointerId);
+    if(e.button===2||joystick)orbit={id:e.pointerId,x:e.clientX,y:e.clientY};
+    else stick(e);
+  };
+  display.onpointermove=drag;
+  display.onlostpointercapture=display.onpointercancel=display.onpointerup=e=>{
+    if(joystick?.id===e.pointerId){joystick=null;$('nub').style.transform='none'}
+    if(orbit?.id===e.pointerId)orbit=null;
+  };
+  display.onwheel=e=>{
+    if(state!=='playing')return;
+    e.preventDefault();$('zoom').value=clamp(zoom*100+Math.sign(e.deltaY)*8,65,180);cameraSettings();
+  };
+  const full=async()=>{try{
+    if(document.fullscreenElement)await document.exitFullscreen();
+    else await document.documentElement.requestFullscreen({navigationUI:'hide'});
+  }catch{if(state==='playing')toast('Fullscreen unavailable')}};
+  $('full').hidden=!document.fullscreenEnabled;
+  function mute(){muted=!muted;stash('mute',muted);sound()}
+  function toggleHud(){
+    if(state!=='playing')return;
+    hide=!hide;
+    $('controls').hidden=$('hud').hidden=hide;
+    $('hiddenHud').hidden=!hide;
+  }
+  function handleKey(e){
+    const k=e.code;
+    if(k==='Escape'||k==='KeyP'){if(!e.repeat){if(state==='paused')resume();else if(state==='playing')pause()}return}
+    if(e.target.tagName==='INPUT'||e.target.tagName==='SELECT')return;
+    if(k==='Space'&&e.target.tagName==='BUTTON'&&state!=='playing')return;
+    if(state==='playing'&&(k==='Space'||k.startsWith('Arrow')))e.preventDefault();
+    if(e.repeat)return;
+    keys.add(k);
+    if(k==='KeyM')mute();
+    if(k==='KeyF')full();
+    if(k==='KeyC')toggleCamera();
+    if(k==='KeyH')toggleHud();
+    if(k==='F3'){e.preventDefault();$('perf').hidden=!$('perf').hidden}
+    if(k==='Enter'&&state==='menu'&&e.target.tagName!=='BUTTON')play();
+    if(state!=='playing')return;
+    if(k==='Space')clickBurst=true;
+    if(k==='KeyR'){yaw=0;eye=null;shot++}
+    if(mode==='roam'&&/^Digit[0-5]$/.test(k)){s.setLevel(+k.slice(-1));eye=null;toast('EF'+s.level)}
+  }
+  addEventListener('keydown',handleKey);
+  addEventListener('keyup',e=>keys.delete(e.code));
+  addEventListener('blur',()=>{if(state==='playing')pause();release()});
+  document.addEventListener('visibilitychange',()=>{if(document.hidden&&state==='playing')pause();launchCursor()});
+  addEventListener('resize',()=>viewDirty=true);
+  display.addEventListener('webglcontextlost',e=>{e.preventDefault();if(state==='playing')pause();$('cover').hidden=false;drawText('cover','Restoring graphics…')});
+  display.addEventListener('webglcontextrestored',()=>location.reload());
+  bind('challenge',()=>setMode('challenge'));bind('roam',()=>setMode('roam'));
+  bind('guide',pause);bind('play',()=>play());bind('pause',pause);bind('resume',resume);
+  bind('exit',home);bind('restart',()=>play(playback||state==='result'));
+  bind('camera',toggleCamera);bind('restore',toggleHud);bind('full',full);bind('audio',mute);
+  $('surge').onpointerdown=e=>{e.currentTarget.setPointerCapture(e.pointerId);press=clickBurst=true};
+  $('surge').onpointerup=$('surge').onlostpointercapture=$('surge').onpointercancel=()=>press=false;
+  $('surge').onclick=e=>{e.currentTarget.blur();if(!e.detail)clickBurst=true};
+  $('zoom').oninput=$('pitch').oninput=cameraSettings;
+  $('quality').value=stash('quality')||'auto';$('quality').onchange=qualitySettings;qualitySettings();
+  $('minimal').checked=stash('minimal')==='true'||matchMedia('(prefers-reduced-motion: reduce)').matches;
+  $('minimal').onchange=()=>stash('minimal',$('minimal').checked);
+  $('follow').checked=stash('follow')!=='false';
+  $('follow').onchange=()=>stash('follow',$('follow').checked);
+  if(coarse)drawText('tips','Drag to steer. Use a second finger to orbit. Tap Surge to tear roofs loose and send cars flying. Chaser puts you on the roadside. Keep hitting targets within 4.5 seconds for a combo.');
+  else $('tips').textContent+=' Press R to reset the view. In Free roam, 0–5 set storm intensity.';
+  function autopilot(){
+    let best=Infinity,goal=null;
+    for(const o of s.objects){
+      if(o.destroyed||!o.structural)continue;
+      const x=o.x-s.x,z=o.z-s.z,d=Math.hypot(x,z);
+      if(d<Math.max(7,s.radius*.58))continue;
+      const bias=o.resistance>s.mph*1.15?135:0;
+      const weight=d+bias-(x*s.vx+z*s.vz)/d*1.45;
+      if(weight<best){best=weight;goal=[x/d,z/d]}
+    }
+    return goal||[0,0];
+  }
+  function step(){
+    const k=(a,b)=>Number(keys.has(a)||keys.has(b));
+    let dx=k('ArrowRight','KeyD')-k('ArrowLeft','KeyA')+(joystick?.ax||0);
+    let dz=k('ArrowDown','KeyS')-k('ArrowUp','KeyW')+(joystick?.az||0);
+    let power=press||keys.has('Space')||clickBurst;
+    clickBurst=false;
+    const a=chase?0:yaw;
+    let x=dx*Math.cos(a)+dz*Math.sin(a),z=dz*Math.cos(a)-dx*Math.sin(a);
+    if(playback)[x,z,power]=record[runTick];
+    else {
+      if(chase&&$('follow').checked&&!dx&&!dz){
+        [x,z]=autopilot();
+        if(x||z)assisted=true;
+      }
+      if(mode==='challenge')record.push([x,z,power]);
+    }
+    const prev=s.level;
+    s.step(1/60,x,z,power);
+    runTick++;
+    if(prev!==s.level)toast('EF'+s.level+'  /  '+s.mph+' MPH',2.4,5);
+    for(const e of s.events){
+      if(!muted)audio.event(e);
+      if(e.type==='power'){
+        let at=0;
+        for(let p=4;p<16;p+=4)if(pulses[p+3]<pulses[at+3])at=p;
+        pulses.set([e.x,7,e.z,1],at);
+      }
+      if(e.type==='crash'||e.type==='burst'||e.type==='impact'){
+        shudder=Math.max(shudder,e.power*(e.type==='burst'?1:.67));
+        if(e.type==='crash'){
+          renderer.track(e.x,e.z,8,.62,true);
+          if(e.label&&/tower|station|53|grain/i.test(e.label))toast(e.label+' down',1.7,3);
+        }else if(e.type==='impact'&&e.label)toast('Vehicle strike',1.25,2);
+      }
+    }
+    s.events.length=0;
+    for(let p=3;p<16;p+=4)pulses[p]=Math.max(0,pulses[p]-.049);
+    shudder*=.89;
+    renderer.track(s.x,s.z,s.radius,.34);
+    if(runTick%18===0){
+      if(trace.length>=2048)trace.splice(0,256);
+      trace.push([s.x,s.z,s.radius]);
+    }
+    if(s.time>nextFlash){
+      strike=s.time;nextFlash+=10.5+Math.sin(strike*11.31)*4;
+      if(!muted)audio.event({type:'thunder',power:.83,x:s.x-72,z:s.z-140});
+    }
+    if(mode==='challenge'&&runTick>=endTicks)finish();
+  }
+  function lightning(t){
+    if($('minimal').checked||t<0||t>.68)return 0;
+    return .86*Math.exp(-t*14)+.77*Math.exp(-Math.abs(t-.18)*24);
+  }
+  // Locate a roadside view with a clear foreground. Score sightlines against
+  // live structures so the camera can use newly opened gaps between blocks.
+  function relocate(){
+    const r=s.radius;
+    const portrait=innerWidth<innerHeight;
+    const wanted=(144+3.1*r)*(portrait?1.45:1);
+    const vel=Math.hypot(s.vx,s.vz);
+    const heading=vel>6?Math.atan2(s.vx,s.vz):0;
+    const offset=shot++%2?.84:-.72;
+    let best=Infinity;
+    for(let i=0;i<28;i++){
+      const angle=heading+offset+i*2.39996;
+      const range=wanted*(.82+(i%4)*.12);
+      let x=s.x+Math.sin(angle)*range,z=s.z+Math.cos(angle)*range;
+      const roadsX=[-700,-220,-120,-40,40,140,700], roadsZ=[-876,-520,-253,-172,-86,8,96,145,232,324,409,772];
+      let near=1e4,px=x,pz=z;
+      for(const v of roadsX)if(Math.abs(v-x)<near&&(Math.abs(v)>=700||v===-40||Math.abs(z)<220)){
+        near=Math.abs(v-x);px=v+(v>x?-6:6);
+      }
+      for(const v of roadsZ)if(Math.abs(v-z)<near&&(Math.abs(v)>400||Math.abs(x)<135)){
+        near=Math.abs(v-z);px=x;pz=v+(v>z?-6:6);
+      }
+      if(near<range*.29){x=px;z=pz}
+      const dist=Math.hypot(s.x-x,s.z-z);
+      const nx=(s.x-x)/dist,nz=(s.z-z)/dist;
+      let score=i*.35+Math.abs(1-dist/wanted)*9+Math.min(5,near*.02);
+      for(const o of s.objects){
+        if(o.destroyed||!(o.structural||o.kind==='tree'||o.kind==='pole'))continue;
+        const dx=o.x-x,dz=o.z-z,along=nx*dx+nz*dz;
+        if(along<-o.r||along>dist-r)continue;
+        const miss=Math.abs(dx*nz-dz*nx);
+        if(miss<o.r+1+along*.024)score+=(along<24?100:12)*(1-along/dist);
+        if(score>best)break;
+      }
+      if(score<best){best=score;eye=[x,2.65,z]}
+    }
+    camTime=s.time;
+  }
+  function camera(){
+    const portrait=innerWidth/innerHeight<.85;
+    if(state==='menu'||(state==='paused'&&pausedFrom==='menu')){
+      const pan=Math.sin(menuTime*.12)*13;
+      if(portrait)return {eye:[-23+pan,15,s.z+224],aim:[-6,38,s.z],fov:64};
+      const shift=clamp(innerWidth/innerHeight,1,2.5)*32;
+      return {eye:[-60+pan,22,s.z+180],aim:[-shift,50,s.z],fov:56};
+    }
+    const r=s.radius;
+    const shake=$('minimal').checked?0:shudder;
+    if(chase){
+      const d=eye?Math.hypot(eye[0]-s.x,eye[2]-s.z):0;
+      if(!eye||s.time-camTime>7.2||d<Math.max(43,r*1.46)||d>2*(214+r*3.65))relocate();
+      const dist=Math.hypot(s.x-eye[0],s.z-eye[2]);
+      drawText('roadRange',Math.round(dist)+' m');
+      return {eye,aim:[s.x,Math.min(122,dist*(portrait?.168:.215))+shake*Math.cos(s.time*40)*.55,s.z],fov:portrait?72:58};
+    }
+    const a=pitch*Math.PI/180;
+    const len=(71+3.92*r)*zoom*(portrait?1.12:1);
+    const y=Math.min(366,len*Math.sin(a)), back=len*Math.cos(a);
+    const mx=Math.sin(yaw),mz=Math.cos(yaw);
+    // Low passes through the city lift just enough to clear the roofline.
+    let lift=0;
+    for(let o of s.objects){
+      if(!o.structural||o.destroyed||o.height<5)continue;
+      const dx=o.x-s.x,dz=o.z-s.z,proj=mx*dx+mz*dz;
+      if(proj<r*.88||proj>back+o.r+4)continue;
+      const lateral=Math.abs(mz*dx-mx*dz);
+      if(lateral>o.r+6)continue;
+      const above=(o.height+5)*back/Math.max(6,proj);
+      lift=Math.max(lift,(above-y)*clamp((o.r+6-lateral)/7,0,1));
+    }
+    const wanted=Math.min(382,y+Math.min(lift,len*.47));
+    const prev=eye?.[1]??wanted;
+    eye=[s.x+mx*back,prev+(wanted-prev)*(wanted>prev?.19:.064),s.z+mz*back];
+    return {eye,aim:[s.x+shake*.32*Math.sin(s.time*37),Math.min(85,eye[1]*.25)+shake*.37*Math.sin(s.time*41),s.z],fov:portrait?65:56};
+  }
+  function map(large=false){
+    const canvas=large?$('path'):$('radar');
+    const g=canvas.getContext('2d'),W=canvas.width,H=canvas.height;
+    let cx=s.x,cz=s.z,range=Math.max(700,s.radius*7);
+    if(large){
+      let xmin=s.x,xmax=s.x,zmin=s.z,zmax=s.z;
+      for(const [x,z] of trace){xmin=Math.min(xmin,x);xmax=Math.max(xmax,x);zmin=Math.min(zmin,z);zmax=Math.max(zmax,z)}
+      cx=(xmin+xmax)/2;cz=(zmin+zmax)/2;
+      range=Math.max((zmax-zmin+230)*W/H,xmax-xmin+280,1060);
+    }
+    const k=W/range;
+    const X=x=>(x-cx)*k+W*.5,Y=z=>(z-cz)*k+H*.5;
+    g.fillStyle='#0d1b22';g.fillRect(0,0,W,H);
+    g.fillStyle='#172e34';g.fillRect(X(-1100),Y(-1100),2200*k,2200*k);
+    g.fillStyle='#375155';
+    for(const p of town.scenery){
+      if(p[4]<110&&p[6]<110)continue;
+      g.fillRect(X(p[1]-p[4]/2),Y(p[3]-p[6]/2),k*p[4],k*p[6]);
+    }
+    g.fillStyle='#e29b5f6e';
+    for(const [x,z,r] of trace){
+      g.beginPath();g.arc(X(x),Y(z),Math.max(2,k*r*.94),0,TAU);g.fill();
+    }
+    for(const o of s.objects){
+      if(!o.structural)continue;
+      const r=Math.max(2.4,o.r*k*.82);
+      g.fillStyle=o.destroyed?'#724940':o.damage?'#d18052':'#acc1b4';
+      g.fillRect(X(o.x)-r,Y(o.z)-r,2*r,2*r);
+    }
+    if(!large){
+      g.strokeStyle='#b4e7de40';g.lineWidth=1.5;
+      for(let v of [51,97,145]){g.beginPath();g.arc(W/2,H/2,v,0,TAU);g.stroke()}
+      g.fillStyle='#ffbf4533';g.strokeStyle='#ffbf45';g.lineWidth=2;
+      g.beginPath();g.arc(W/2,H/2,Math.max(10,s.reach*k),0,TAU);g.fill();g.stroke();
+      g.save();g.translate(W/2,H/2);g.rotate(-yaw);
+      g.fillStyle='#ffe0a0';g.beginPath();g.moveTo(0,-14);g.lineTo(9,9);g.lineTo(0,5);g.lineTo(-9,9);g.fill();g.restore();
+      g.font='bold 21px monospace';g.fillStyle='#fff';g.fillText('N',12,26);
+    }else{
+      g.beginPath();trace.forEach(([x,z])=>g.lineTo(X(x),Y(z)));
+      g.strokeStyle='#ffc860';g.lineWidth=2;g.stroke();
+      g.font='bold 21px monospace';g.fillStyle='#fff';g.textAlign='center';g.shadowColor='black';g.shadowBlur=5;
+      for(const p of town.landmarks)if(X(p.x)>65&&X(p.x)<W-65)g.fillText(p.label,X(p.x),Y(p.z)-11);
+      g.shadowBlur=0;
+    }
+  }
+  function hud(){
+    drawText('velocity',Math.round(s.mph*(1+.67*Math.sin(s.burst*Math.PI))));
+    drawText('ef','EF'+s.level);
+    drawText('score',innerWidth<=850||innerHeight<=540?shortMoney(s.score):money(s.score));
+    drawText('combo',s.combo>1?'×'+s.combo:'');
+    $('growth').style.transform='scaleX('+s.progress+')';
+    const free=mode==='roam',left=Math.max(0,Math.ceil((endTicks-runTick)/60));
+    drawText('timer',free?'∞':fmtTime(left));
+    drawText('task',playback?'Replay':free?'Free roam':assisted?'Assisted':s.level===5?'EF5  ·  Maximize damage':'Reach EF5');
+    $('mission').style.transform='scaleX('+(free?1:left/180)+')';
+    if(s.time>=lastToast)$('alert').style.opacity=0;
+    const surge=$('surge');
+    surge.style.setProperty('--charge',(100*s.charge)+'%');
+    surge.classList.toggle('waiting',s.charge<1);
+    surge.querySelector('span').textContent=s.burst?'Surge!':s.charge<1?Math.ceil((1-s.charge)*11.5)+'s':'Surge';
+    surge.hidden=playback;
+    if(s.time>=nextMap){
+      nextMap=s.time+.1;
+      map();
+      let name='Prairie',d0=335;
+      for(const p of town.landmarks){
+        const d=Math.hypot(s.x-p.x,s.z-p.z);
+        if(d<d0){name=p.label;d0=d}
+      }
+      drawText('place',name);
+      let hint='';
+      if(Math.max(Math.abs(s.x),Math.abs(s.z))>1060)hint='<b>County line</b> · Turn back toward town';
+      else if(playback)hint='Replay · Switch cameras to follow your path';
+      else if(s.time<11)hint=coarse?'Drag to steer · Tap <b>Surge</b> near the barn':'<b>WASD</b> Steer　 <b>Right drag</b> Orbit　 <b>Wheel</b> Zoom';
+      else if(s.time<18)hint=coarse?'Try <b>Chaser</b> for a roadside view':'<b>Space</b> Surge　 <b>C</b> Chaser　 <b>H</b> Hide HUD';
+      $('hint').hidden=!hint;
+      if($('hint').innerHTML!==hint)$('hint').innerHTML=hint;
+    }
+  }
+  function draw(){
+    const inMenu=state==='menu'||state==='paused'&&pausedFrom==='menu';
+    const time=inMenu?menuTime:s.time;
+    const factor=Math.min(quality===1?1.5:1,devicePixelRatio||1,Math.sqrt((quality===1?2700000:quality<.1?950000:1720000)/(innerWidth*innerHeight)))*scale;
+    const w=Math.max(4,Math.round(innerWidth*factor)),h=Math.max(4,Math.round(innerHeight*factor));
+    const cam=camera();
+    flash=lightning(inMenu?(time+3)%14:s.time-strike);
+    const count=renderer.render(town,s,cam,{w,h,time,quality,flash,rain:chase&&!$('minimal').checked?1.4:.72,pulses:$('minimal').checked?quietPulses:pulses});
+    if(!$('perf').hidden)drawText('perf',Math.round(1/average)+' FPS  '+w+'×'+h+'  '+count+' instances  •  '+s.pool.filter(p=>p.alive).length+' / '+s.pool.length+' debris');
+    viewDirty=false;
+  }
+  const quietPulses=new Float32Array(16);
+  function tick(t){
+    const delta=Math.max(0,t-lastFrame);lastFrame=t;
+    if(document.hidden)return;
+    if(state==='playing'){
+      if(delta>.001){
+        average+=.06*(Math.min(delta,.25)-average);
+        if($('quality').value==='auto'&&t-frameTime>1.5){
+          if(average>.029){
+            scale=Math.max(.5,scale-.1);
+            quality=scale<.62?0:scale<.78?.43:.8;
+          }else if(average<.0185&&scale<1){
+            scale=Math.min(1,scale+.06);quality=scale>.83?.85:.46;
+          }
+          frameTime=t;
+        }
+      }
+      acc+=Math.min(delta,.16);
+      while(acc>=1/60&&state==='playing'){acc-=1/60;step()}
+      if(state==='playing'){
+        hud();
+        if(!muted)audio.update(s,Math.min(.12,delta),chase,chase?{x:1,z:0}:{x:Math.cos(yaw),z:-Math.sin(yaw)});
+      }
+      draw();
+    }else if(state==='menu'){
+      menuTime+=Math.min(delta,.12);s.time=menuTime;
+      if(viewDirty||t-timer>=1/32){
+        for(const o of s.objects)if(o.traffic){
+          const {min,max,vx,vz}=o.traffic,span=max-min;
+          const wrap=v=>min+((v-min)%span+span)%span;
+          if(vx)o.x=wrap(o.x0+menuTime*vx);
+          if(vz)o.z=wrap(o.z0+menuTime*vz);
+        }
+        draw();timer=t;
+      }
+    }else if(viewDirty)draw();
+  }
+  function frame(ms){
+    try{tick(ms*.001);requestAnimationFrame(frame)}
+    catch(e){audio.mute();fatal(e)}
+  }
+  home();
+  /*TEST_HOOK*/
+  requestAnimationFrame(frame);
+
+
+}
+function fatal(error){
+  console.error(error);
+  document.getElementById('cover').hidden=false;
+  document.getElementById('cover').textContent='Storm system offline\n'+error.message;
+}
+try{townfall()}catch(error){document.getElementById('cover').hidden=false;document.getElementById('cover').textContent='Could not start Townfall\n'+error.message;console.error(error)}
+

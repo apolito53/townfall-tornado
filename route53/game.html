@@ -1,0 +1,113 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
+<meta name="theme-color" content="#10191f">
+<title>Townfall Tornado • Route 53</title>
+<style>/*STYLE*/</style>
+</head>
+<body>
+<svg id="icons" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
+ <symbol id="twist" viewBox="0 0 32 32"><path fill="currentColor" stroke="none" d="M1 5 31 2 29 7 5 9Zm4 6 23-2-4 5-15 1Zm4 6 15-1-4 4-8 1Zm2 6 9-1-6 8-1-4Z"/></symbol>
+ <symbol id="volume" viewBox="0 0 24 24"><path d="M3 9h4l5-5v16l-5-5H3Zm13-1q4 4 0 8m3-11q7 7 0 14"/></symbol>
+ <symbol id="mute" viewBox="0 0 24 24"><path d="M3 9h4l5-5v16l-5-5H3Zm13 0 6 6m0-6-6 6"/></symbol>
+ <symbol id="fullscreen" viewBox="0 0 24 24"><path d="M3 9V3h6m6 0h6v6m0 6v6h-6m-6 0H3v-6"/></symbol>
+ <symbol id="pauseI" viewBox="0 0 24 24"><path stroke-width="4" stroke-linecap="square" d="M8 6v12M16 6v12"/></symbol>
+ <symbol id="video" viewBox="0 0 24 24"><path d="M3 6h12v12H3zm12 5 6-4v10l-6-4z"/></symbol>
+ <symbol id="arrow" viewBox="0 0 24 24"><path stroke-width="2.6" d="M2 12h19m-8-8 8 8-8 8"/></symbol>
+ <symbol id="sliders" viewBox="0 0 24 24"><path d="M3 7h8m4 0h6M3 17h4m4 0h10"/><circle cx="13" cy="7" r="2.5"/><circle cx="9" cy="17" r="2.5"/></symbol>
+ <symbol id="bolt" viewBox="0 0 24 24"><path d="M13 2 4 14h7l-1 8 10-13h-8z" fill="currentColor" stroke="none"/></symbol>
+ <symbol id="pin" viewBox="0 0 24 24"><path d="M19 10c0 5-7 12-7 12S5 15 5 10a7 7 0 1 1 14 0Z"/><circle cx="12" cy="10" r="2"/></symbol>
+</svg>
+<canvas id="display" aria-label="Townfall Tornado 3D storm game"></canvas>
+<div id="cover"><svg><use href="#twist"/></svg><span>Building Prairie County</span></div>
+<main id="menu" hidden>
+  <div class="location"><svg><use href="#pin"/></svg>Prairie County <em> / </em> Route 53</div>
+  <div id="home">
+    <h1 aria-label="Townfall Tornado">
+      <svg viewBox="0 0 570 151" class="logo" role="img" aria-label="Townfall Tornado">
+       <g fill="currentColor" transform="translate(19 2) skewX(-10)" fill-rule="evenodd">
+        <path d="M0 0H66V22H46V102H20V22H0Z"/>
+        <path d="M81 0H126L137 11V91L126 102H81L70 91V11ZM96 21V81H111V21Z"/>
+        <path d="M141 0H166L170 64L181 0H203L213 64L217 0H241L228 102H201L191 46L181 102H154Z"/>
+        <path d="M246 0H270L291 52V0H314V102H290L269 51V102H246Z"/>
+        <path d="M321 0H380V22H347V42H373V62H347V102H321Z"/>
+        <path d="M391 0H425L443 102H417L415 86H398L396 102H371ZM406 24L400 67H413Z"/>
+        <path d="M447 0H473V80H501V102H447ZM506 0H532V80H559V102H506Z"/>
+       </g>
+       <g fill="var(--amber)"><path d="M4 126H109L104 133H3ZM442 126H548L547 133H437Z"/>
+       <text x="283" y="144" text-anchor="middle" textLength="293" lengthAdjust="spacingAndGlyphs" font-family="Arial,sans-serif" font-weight="1000" font-size="39" letter-spacing="14" font-style="italic">TORNADO</text></g>
+      </svg>
+    </h1>
+    <div class="choose" aria-label="Game mode">
+      <button id="challenge" aria-pressed="true">Outbreak</button>
+      <button id="roam" aria-pressed="false">Free roam</button>
+    </div>
+    <p id="modeInfo">Three minutes to reach EF5. Tear through town and chain hits for a higher score.</p>
+    <label id="spawn" hidden>Touchdown site
+      <select id="site">
+        <option>Red Barn</option><option>Downtown</option><option>Water Tower</option>
+        <option>Maple Grove</option><option>Grain Co.</option><option>Route 53</option>
+      </select>
+    </label>
+    <div class="choose" id="startLevel" aria-label="Starting intensity" hidden></div>
+    <button class="main" id="play"><svg><use href="#twist"/></svg><span>Touch down</span><svg><use href="#arrow"/></svg></button>
+    <div class="foot"><span id="best"></span><button id="guide">Controls &amp; settings <svg><use href="#sliders"/></svg></button></div>
+  </div>
+  <small id="signature">ROUTE 53 <em> // </em> A TOWNFALL EXPERIMENT</small>
+</main>
+<div id="controls" hidden>
+  <button id="audio" title="Sound (M)" aria-label="Toggle sound"><svg><use href="#volume"/></svg></button>
+  <button id="full" title="Fullscreen (F)" aria-label="Fullscreen"><svg><use href="#fullscreen"/></svg></button>
+  <button id="pause" title="Pause (Esc)" aria-label="Pause" hidden><svg><use href="#pauseI"/></svg></button>
+</div>
+<section id="hud" hidden>
+  <div id="meter">
+    <div class="numbers"><span id="ef">EF0</span><span id="velocity">76</span><small>MPH</small></div>
+    <div class="bar"><div id="growth"></div></div>
+    <div class="numbers"><b id="score">$0</b><span id="combo"></span></div>
+  </div>
+  <div id="objective"><div><span id="timer"></span><span id="task"></span></div><div class="bar"><div id="mission"></div></div></div>
+  <div id="card"><canvas id="radar" width="300" height="300"></canvas><div id="place"></div></div>
+  <div id="alert" role="status"></div>
+  <div id="hint"></div>
+  <div id="stick"><div id="nub"></div></div>
+  <div id="actions">
+    <button id="camera" title="Switch camera (C)"><svg><use href="#video"/></svg><span>Chaser</span><kbd>C</kbd></button>
+    <button id="surge" title="Surge (Space)"><svg><use href="#bolt"/></svg><span>Surge</span><kbd>Space</kbd></button>
+  </div>
+  <div id="feed" hidden><i></i> Roadside <span id="roadRange"></span></div>
+</section>
+<div id="hiddenHud" hidden><button id="restore">Show HUD</button></div>
+<div id="overlay" hidden>
+  <article id="panel">
+    <small class="head"><svg><use href="#twist"/></svg><span id="eyebrow">Townfall Tornado</span></small>
+    <h2 id="title">Storm paused</h2>
+    <div id="result" hidden><p id="outcome"></p><canvas id="path" width="880" height="324"></canvas><div class="stats" id="resultStats"></div></div>
+    <div id="prefs">
+      <div class="stats" id="liveStats"></div>
+      <div class="binds">
+        <div><span>Steer</span><b>WASD / arrows · left drag</b></div>
+        <div><span>Orbit &amp; zoom</span><b>Right drag · wheel</b></div>
+        <div><span>Surge</span><b>Space</b></div>
+        <div><span>Chaser cam</span><b>C</b></div>
+        <div><span>Hide HUD · pause</span><b>H · Esc</b></div>
+      </div>
+      <p id="tips">Drive into light structures to grow. Trigger Surge near a roof or vehicle to launch it. Keep hitting targets within 4.5 seconds to build your combo.</p>
+      <label>Graphics<select id="quality"><option value="auto">Auto</option><option value="low">Low</option><option value="med">Balanced</option><option value="high">High</option></select></label>
+      <label>Camera height<input id="pitch" type="range" min="10" max="67" value="28"></label>
+      <label>Camera distance<input id="zoom" type="range" min="65" max="180" value="100"></label>
+      <div id="toggles"><label><input id="minimal" type="checkbox">Reduce flashes</label><label><input id="follow" type="checkbox">Chaser auto-steer (assisted score)</label></div>
+      <div class="choose" id="editLevel" aria-label="Change intensity" hidden></div>
+    </div>
+    <button class="main" id="resume">Resume</button>
+    <div class="split"><button id="restart">Restart</button><button id="exit">Main menu</button></div>
+  </article>
+</div>
+<pre id="perf" hidden></pre>
+<script>
+'use strict';
+/*SCRIPTS*/
+</script>
+</body></html>

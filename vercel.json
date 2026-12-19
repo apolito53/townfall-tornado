@@ -1,0 +1,4 @@
+{
+  "buildCommand": "node route53/build.mjs",
+  "outputDirectory": "route53/dist"
+}
