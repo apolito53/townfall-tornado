@@ -1,7 +1,12 @@
 // Materials use local metres on moving parts, so they stay attached when
 // a wall, car or shed is torn out of the landscape. The county noise tile
 // is shared by the ground, clouds, ripple patterns and damage scar.
-const finishGLSL=`
+const finishGLSL=imageLightGLSL+`
+    in vec2 mapUV;
+    flat in vec3 tangent;
+    in vec4 prevClip;
+    uniform vec2 uRes;
+    layout(location=1) out vec4 outMotion;
     uniform sampler2D uShadow,uTrack,uPool;
     in vec3 pos,normal,sh,local,metres;
     in vec2 card;
@@ -50,6 +55,12 @@ const finishGLSL=`
       float c=step(z,texture(uShadow,p+h.yx).r);
       float dd=step(z,texture(uShadow,p+h.xx).r);
       float pen=mix(mix(a,b,f.x),mix(c,dd,f.x),f.y);
+      if(uFilm>.5&&uQuality>.57&&pen>.0&&pen<1.){
+        vec2 o=h.xx*1.23;
+        float b0=step(z,texture(uShadow,sh.xy+o.xy).r)+step(z,texture(uShadow,sh.xy-o.xy).r);
+        float b1=step(z,texture(uShadow,sh.xy+vec2(o.x,-o.y)).r)+step(z,texture(uShadow,sh.xy-vec2(o.x,-o.y)).r);
+        pen=mix(pen,.25*(b0+b1),.37);
+      }
       return mix(pen,1.,smoothstep(.38,.5,max(abs(sh.x-.5),abs(sh.y-.5))));
     }
     vec3 skylight(vec3 r){
@@ -80,6 +91,20 @@ const finishGLSL=`
       vec3 env=vec3(0.);
       float spec=.038,shiny=28.,wet=0.;
       bool ground=P.y<.17 && N.y>.7;
+      // Encode motion in pixels. A signed root curve keeps the subpixel range
+      // precise without requiring another floating point render target.
+      vec2 shift=gl_FragCoord.xy-(.5+.5*prevClip.xy/max(.01,prevClip.w))*uRes;
+      vec2 speed=sign(shift)*sqrt(min(abs(shift)/96.,vec2(1.)));
+      outMotion=vec4((128.+speed*126.)/255.,0.,1.);
+      vec2 coord=ground?xy:mapUV;
+      int layer=paint.a<-.5?2:mat;
+      if(mat==10)coord*=vec2(.53,.625);
+      else if(mat==8)coord*=vec2(.39,.475);
+      else if(mat==7)coord*=vec2(.41,.31);
+      else if(mat==5)coord*=vec2(.6,.34);
+      else coord*=ground?.54:.81;
+      vec4 nr=vec4(.5,.5,.64,.5);
+      if(uFilm>.5)nr=texture(uFinish,vec3(coord,float(layer)));
       vec4 pools=vec4(0.);
       if(P.y<14.)pools=texture(uPool,xy/2048.+.5)*(1.-smoothstep(970.,1020.,max(abs(xy.x),abs(xy.y))));
       if(ground){
@@ -115,8 +140,17 @@ const finishGLSL=`
           color*=(.96+fine+.3*(n-.5)+.18*(low-.5))*(1.-.3*puddle);
           float ripples=(.85+.24*grain+.32*(tiny-.5)*near);
           float fresnel=pow(1.-sat(V.y),3.);
+          if(uFilm>.5){
+            // The painted lines break up reflections without punching through the puddle.
+            tar=mat==3?.36:mat==13?.59:1.;
+            puddle=smoothstep(.49,.64,.53*n+low*.37+grain*.10+tiny*.066);
+            color*=1.+.24*(nr.a-.5);
+            ripples=.92+.12*grain+.13*(tiny-.5)*near;
+          }
           wet=tar*(.08+.32*puddle+.32*fresnel+.21*fresnel*puddle)*ripples;
-          env=skylight(reflect(-V,N))*wet*.30;
+          if(uFilm>.5){
+            wet=tar*(.035+.39*puddle+.179*fresnel+.38*fresnel*puddle)*ripples;
+          }else env=skylight(reflect(-V,N))*wet*.30;
           spec=(.16+.21*puddle)*tar*ripples;shiny=40.;
         }
         color=mix(color,vec3(.24,.153,.092)*(.42+.92*grain+.44*n),smoothstep(.025,.83,scar)*.94);
@@ -159,7 +193,7 @@ const finishGLSL=`
           env+=bulb*power*(.33+.68*uNight);
           glow*=.29+.69*lit;
         }
-        env+=sky*(.28+.27*pane+.26*pow(1.-sat(dot(N,V)),3.))*(1.-.87*split);
+        if(uFilm<.5)env+=sky*(.28+.27*pane+.26*pow(1.-sat(dot(N,V)),3.))*(1.-.87*split);
         spec=.6;shiny=100.;
         color*=.48;
       }else if(mat==7){
@@ -186,6 +220,63 @@ const finishGLSL=`
       }
       float lambert=sat(dot(N,light));
       float shade=sunShadow(lambert);
+      if(uFilm>.5){
+        // Artist colors are approximately gamma 2. All BRDF terms, emissive
+        // lighting, reflections and bloom combine in scene-linear space.
+        vec3 T=ground?vec3(1,0,0):tangent;
+        vec3 B=ground?vec3(0,0,1):cross(N,T);
+        float damp=ground?clamp(wet*1.52,0.,1.):0.;
+        vec2 bump=nr.xy*2.-1.;
+        float weave=ground?.7:.52;
+        if(mat==4||mat==15)weave=.14;
+        vec3 Nb=normalize(N+(bump.x*T+bump.y*B)*weave*(1.-damp*.94)*near);
+        float rough=clamp(mix(nr.z,.085,damp*.96)+.12*(1.-near),.082,.98);
+        bool window=mat==6||mat==14;
+        bool leaf=mat==4||mat==15;
+        float metallic=mat==9?.69:mat==11?.19:0.;
+        float varnish=window?.075:mat==11?.062:ground?.024:.038;
+        vec3 base=max(color,vec3(.005));
+        base*=base;
+        vec3 f0=mix(vec3(varnish),base,metallic);
+        vec3 L=normalize(vec3(-.567,.345,-.816));
+        vec3 H=normalize(L+V);
+        float nv=max(.025,dot(Nb,V)),nl=sat(dot(Nb,L)),nh=sat(dot(Nb,H));
+        vec3 F=fresnel5(f0,sat(dot(V,H)));
+        float a=max(.027,rough*rough);
+        vec3 diffuse=(1.-F)*base*(1.-metallic);
+        vec3 specular=microfacet(a,nh,nv,nl,F);
+        vec3 key=mix(vec3(2.48,1.41,.675),vec3(.13,.22,.505),uNight);
+        vec3 R=reflect(-V,Nb);
+        vec3 skySpec=radiance(R,rough*(6.4-rough*.6));
+        vec3 ambientSky=radiance(normalize(Nb+vec3(0,.34,0)),5.7);
+        vec3 skyFill=mix(vec3(.154,.224,.303),vec3(.021,.036,.077),uNight);
+        vec3 irradiance=skyFill*(.76+.24*Nb.y)+min(vec3(.42),ambientSky)*.71;
+        // Cavity light survives the penumbra but fades underneath parked cars.
+        // Filter subpixel road grain under the wide sun. The sharp sun
+        // disk comes from the reflection ray and must not be added twice.
+        if(ground)specular*=mat==1||mat==3||mat==13?.14:.55;
+        if(leaf)specular*=.23;
+        vec3 lit=diffuse*irradiance*(.68+.32*natural)*ao;
+        lit+=key*natural*shade*nl*(diffuse+min(vec3(2.4),3.14159*specular))*(.34+.66*ao);
+        vec3 film=fresnel5(f0,nv);
+        film=mix(film,f0,rough*rough);
+        if(window)film=mix(film,vec3(1.),.31*(1.-.84*glow));
+        if(ground)film*=.42;
+        lit+=skySpec*film*(1.-.62*rough)*ao*mix(.39,1.,shade);
+        if(leaf){
+          float edge=pow(1.-sat(dot(N,V)),2.);
+          lit+=color*vec3(.62,.335,.048)*(.08+edge)*pow(sat(dot(L,-V)),3.)*(1.-uNight)*shade;
+        }
+        if(window)lit+=env*env;
+        vec3 pool=pools.rgb*(1.-smoothstep(.4,10.,P.y));
+        lit+=pool*pool*(.23+uNight*.79)*(base*1.1+vec3(.17+wet*.69));
+        float watts=glow*(mat==6?2.44:2.12);
+        lit+=paint.rgb*paint.rgb*watts*(.56+glow);
+        lit+=uFlash*vec3(.37,.55,.95)*(.28+.31*Nb.y+base);
+        lit+=vec3(.0014,.0024,.0048)+uNight*vec3(.0009,.0016,.0018);
+        outC=vec4(encodeScene(lit),1.-sat(wet));
+        return;
+      }
       vec3 ambient=mix(vec3(.376,.469,.603),vec3(.126,.191,.354),uNight)*(.86+.17*N.y);
       vec3 direct=mix(vec3(1.36,.91,.535),vec3(.24,.409,.77),uNight)*natural*shade;
       vec3 c=color*(ambient+direct*lambert)*ao;

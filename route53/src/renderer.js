@@ -52,12 +52,20 @@ const makeRenderer = canvas => {
   gl.texImage2D(T,0,gl.DEPTH_COMPONENT24,SH,SH,0,DEP,gl.UNSIGNED_INT,null);
   gl.bindFramebuffer(FB,shadowFb);gl.framebufferTexture2D(FB,gl.DEPTH_ATTACHMENT,T,shadow,0);
   gl.drawBuffers([gl.NONE]); gl.readBuffer(gl.NONE);
+  const hdr=!!gl.getExtension('EXT_color_buffer_float');
+  const flow=tex(15,gl.NEAREST);
+  let film=false, temporal=false, allocatedHDR=false, hasMotion=false,prev=null,seq=0;
   const sceneColor=tex(3), sceneDepth=tex(4,gl.NEAREST), mainFb=gl.createFramebuffer();
   function resize(w,h){
-    canvas.width=w;canvas.height=h;
+    if(canvas.width!==w)canvas.width=w;if(canvas.height!==h)canvas.height=h;
     gl.bindFramebuffer(FB,mainFb);
     gl.activeTexture(gl.TEXTURE3);gl.bindTexture(T,sceneColor);
-    gl.texImage2D(T,0,gl.RGBA8,w,h,0,gl.RGBA,U8,null);
+    allocatedHDR=film&&hdr;
+    gl.texImage2D(T,0,allocatedHDR?gl.RGBA16F:gl.RGBA8,w,h,0,gl.RGBA,allocatedHDR?gl.HALF_FLOAT:U8,null);
+    gl.activeTexture(gl.TEXTURE0+15);gl.bindTexture(T,flow);
+    gl.texImage2D(T,0,gl.RGBA8,temporal?w:1,temporal?h:1,0,gl.RGBA,U8,null);
+    gl.framebufferTexture2D(FB,gl.COLOR_ATTACHMENT1,T,temporal?flow:null,0);
+    hasMotion=temporal;prev=null;
     gl.framebufferTexture2D(FB,gl.COLOR_ATTACHMENT0,T,sceneColor,0);
     gl.activeTexture(gl.TEXTURE4);gl.bindTexture(T,sceneDepth);
     gl.texImage2D(T,0,gl.DEPTH_COMPONENT24,w,h,0,DEP,gl.UNSIGNED_INT,null);
@@ -74,6 +82,13 @@ const makeRenderer = canvas => {
   layout(location=4) in vec3 xAxis;
   layout(location=5) in vec3 yAxis;
   layout(location=6) in vec4 col;
+  layout(location=7) in vec3 velocity;
+  layout(location=8) in vec3 spin;
+  uniform float uFilm,uDt;
+  uniform mat4 uPrev;
+  out vec4 prevClip;
+  out vec2 mapUV;
+  flat out vec3 tangent;
   uniform mat4 uVP;
   uniform mat4 uSun;
   out vec3 pos;
@@ -105,6 +120,14 @@ const makeRenderer = canvas => {
       card=vec2(id==0||id==3||id==5?-1.:1.,id<2||id==3?-1.:1.);
     }else card=vec2(0.);
     sh=(uSun*vec4(pos,1.)).xyz*0.5+0.5;
+    vec3 un=normalize(n/max(abs(size),vec3(.0001)));
+    if(uFilm>.5)normal=rot*un;
+    vec3 U=abs(un.x)>.86||material==7.&&abs(un.z)<.8?vec3(0,0,1):vec3(1,0,0);
+    U=normalize(U-dot(U,un)*un);
+    tangent=rot*U;
+    mapUV=vec2(dot(metres,U),dot(metres,cross(un,U)));
+    vec3 prior=pos-uDt*(velocity+cross(spin,pos-at));
+    prevClip=uPrev*vec4(prior,1.);
     gl_Position=uVP*vec4(pos,1.);
   }`;
   const common=`#version 300 es
@@ -114,7 +137,10 @@ const makeRenderer = canvas => {
   uniform vec2 uStorm,uVel;
   uniform sampler2D uNoise;
   uniform float uRadius,uLevel,uFlash,uTime,uQuality,uBurst,uNight;
-  out vec4 outC;
+  uniform float uFilm,uHalf;
+  layout(location=0) out vec4 outC;
+  vec3 encodeScene(vec3 c){c=max(vec3(0.),c);return uHalf>.5?c:sqrt(c*.125);}
+  vec3 decodeScene(vec3 c){return uHalf>.5?c:c*c*8.;}
   float rn(vec2 p){return texture(uNoise,p/256.).x;}
   `;
   const sunDepth=program(vsrc,`#version 300 es
@@ -125,7 +151,8 @@ const makeRenderer = canvas => {
   const quad=`#version 300 es
     out vec2 uv;
     void main(){uv=vec2((gl_VertexID<<1)&2,gl_VertexID&2);gl_Position=vec4(uv*2.-1.,0.,1.);}`;
-  const optics=makeOptics(gl,program,tex,common,quad);
+  const radiance=makeRadiance(gl,program,tex,common,quad,hdr);
+  const optics=makeOptics(gl,program,tex,common,quad,hdr);
   const resolve=program(quad,common+`
     uniform mat3 uRay;
     uniform sampler2D uScene,uDepth;
@@ -141,6 +168,11 @@ const makeRenderer = canvas => {
       vec2 i=floor(p);
       vec2 f=fract(p);
       vec2 a=texture(uNoise,(i+.5)/256.).xy;
+      if(uFilm>.5){
+        float aa=clamp(1.34*scale/uRes.y,.14,.46);
+        float streak=1.-smoothstep(.0,aa,abs(f.x-a.x));
+        return streak*smoothstep(.78,1.,a.y)*(1.-smoothstep(.0,.19+.20*a.x,abs(f.y-.5)));
+      }
       return (1.-smoothstep(.0,.16,abs(f.x-a.x)))*smoothstep(.87,.98,a.y)*(1.-smoothstep(.0,.5,abs(f.y-.5)));
     }
     // A few beads cling to the roadside lens, then run down it. Warp
@@ -159,6 +191,43 @@ const makeRenderer = canvas => {
       float glitter=max(0.,1.-4.*length(n-vec2(-.25,.32)));
       return vec3(n*a, a*(.27*glitter-.048*n.y-.032));
     }
+    float viewZ(vec2 p){
+      float d=texture(uDepth,p).r;
+      return uNear*uFar/(uFar-(uFar-uNear)*d);
+    }
+    // Paired taps cancel the slope of an unoccluded wall. Reject contours
+    // beyond a metre or two so the horizon never grows a black outline.
+    float contact(vec2 p,float z){
+      if(z>305.||uQuality<.58)return 1.;
+      float px=clamp(uRes.y*.68/z,1.28,13.);
+      float span=clamp(z*.014,.31,1.65);
+      float occ=0.;
+      vec2 a=vec2(.91,.41);
+      for(int i=0;i<4;i++){
+        vec2 d=a*(px*(.45+.26*float(i)))/uRes;
+        vec2 gap=z-vec2(viewZ(p+d),viewZ(p-d));
+        vec2 weight=1.-smoothstep(vec2(span),vec2(span*2.5),abs(gap));
+        vec2 near=clamp((gap-.018)/span,-1.,1.)*weight;
+        occ+=max(0.,near.x+near.y);
+        a=mat2(.707,.707,-.707,.707)*a;
+      }
+      return 1.-.46*clamp(occ*.42,0.,1.)*(1.-smoothstep(172.,305.,z));
+    }
+    // Approximate extinction from the mean altitude along the sightline.
+    // Denser curtains wash out the far county on the rainy side only.
+    vec3 atmosphere(vec3 c,vec3 p,vec3 rd,float d){
+      float alt=max(0.,.5*(uEye.y+p.y));
+      float base=exp(-alt*.006);
+      float back=max(0.,dot(rd,sDisk));
+      float gold=pow(back,9.)*(1.-uNight);
+      vec3 mist=horizon(rd);
+      mist=mist*mist*mix(vec3(.86,.98,1.08),vec3(1.12,1.055,.95),gold);
+      float curtain=smoothstep(.22,.86,rd.x)*smoothstep(150.,750.,d);
+      float t=max(0.,d-22.)*(.00053+.00073*base+.00073*curtain);
+      vec3 haze=1.-exp(-t*vec3(.86,.94,1.04));
+      haze=max(haze,vec3(smoothstep(1200.,3110.,d)));
+      return mix(c,mist,haze);
+    }
     void main(){
       vec3 bead=vec3(0.);
       if(uRain>1.25 && uQuality>.25)bead=lens(gl_FragCoord.xy/uRes.y);
@@ -171,6 +240,7 @@ const makeRenderer = canvas => {
       float wet=0.;
       if(z>=1.){
         c=sky(uEye,rd);
+        if(uFilm>.5){c=max(c,vec3(0.));c*=c;}
         d=6000.;
       } else {
         vec4 scene=texture(uScene,pixel);
@@ -180,7 +250,10 @@ const makeRenderer = canvas => {
         vec3 mist=horizon(rd);
         float amount=1.-exp(-max(0.,d-33.)*.00118);
         amount=max(amount,smoothstep(1220.,3300.,d));
-        c=mix(c,mist,amount);
+        if(uFilm>.5){
+          c=decodeScene(scene.rgb)*contact(pixel,d/length(raw));
+          c=atmosphere(c,pt,rd,d);
+        }else c=mix(c,mist,amount);
         for(int i=0;i<4;i++){
           vec4 pulse=uPulse[i];
           vec3 q=pulse.xyz-uEye;
@@ -190,10 +263,19 @@ const makeRenderer = canvas => {
         }
       }
       vec4 plume=tornado(uEye,rd,d);
-      c=c*(1.-plume.a)+plume.rgb;
+      if(uFilm>.5){
+        // The volume integrates premultiplied artist-space colors.
+        vec3 v=plume.rgb/max(.001,plume.a);
+        c=mix(c,v*v,plume.a);
+      }else c=c*(1.-plume.a)+plume.rgb;
       vec2 sc=gl_FragCoord.xy/uRes.y;
       if(uRain>0.1){
-        c+=vec3(.63,.74,.86)*uRain*(.086*drizzle(sc,164.,8.)+.061*drizzle(sc,278.,11.));
+        float gain=uFilm>.5?.119+.51*sqrt(min(1.,c.g))+.17*uFlash:1.;
+        c+=vec3(.63,.74,.86)*gain*uRain*(.086*drizzle(sc,164.,8.)+.061*drizzle(sc,278.,11.));
+      }
+      if(uFilm>.5){
+        outC=vec4(encodeScene(c+bead.z*.43),wet*(1.-plume.a));
+        return;
       }
       if(uQuality>.06){
         outC=vec4(sqrt(max(vec3(.0),(c+bead.z)/3.)),wet*(1.-plume.a));
@@ -229,7 +311,12 @@ const makeRenderer = canvas => {
       gl.vertexAttribPointer(i+2,i===4?4:3,F,false,64,i*12);
       gl.enableVertexAttribArray(i+2);gl.vertexAttribDivisor(i+2,1);
     }
-    meshes[name]={vao,buffer,count:0,capacity:0,num:verts.length/6,arr:new Float32Array(cap*16)};
+    const motion=gl.createBuffer();gl.bindBuffer(AB,motion);
+    for(let i=0;i<2;i++){
+      gl.vertexAttribPointer(7+i,3,F,false,24,i*12);
+      gl.vertexAttribDivisor(7+i,1);
+    }
+    meshes[name]={vao,buffer,motion,stream:new Float32Array(cap*6),motionSize:0,count:0,capacity:0,num:verts.length/6,arr:new Float32Array(cap*16)};
   }
   primitive('plane',f=>f([-1,0,-1],[-1,0,1],[1,0,1],[1,0,-1]),4096);
   primitive('box',f=>{
@@ -300,6 +387,19 @@ const makeRenderer = canvas => {
       put('sprigs',x,y,z,w,h,d,color,ry,rx,rz,0,role,15);
     const b=meshes[shape], i=b.count++*16;
     if(i===b.arr.length){let n=new Float32Array(i*2);n.set(b.arr);b.arr=n}
+    if(temporal){
+      const j=(b.count-1)*6;
+      if(j>=b.stream.length){const bigger=new Float32Array(j*2);bigger.set(b.stream);b.stream=bigger}
+      const v=b.stream;
+      if(role&&typeof role==='object'){
+        const wx=role.wx||0,wy=role.wy||0,wz=role.wz||0;
+        const dx=role.parts?x-role.x:0,dy=role.parts?y-role.y:0,dz=role.parts?z-role.z:0;
+        v[j]=(role.vx||0)+wy*dz-wz*dy;
+        v[j+1]=(role.vy||0)+wz*dx-wx*dz;
+        v[j+2]=(role.vz||0)+wx*dy-wy*dx;
+        v[j+3]=wx;v[j+4]=wy;v[j+5]=wz;
+      }else v[j]=v[j+1]=v[j+2]=v[j+3]=v[j+4]=v[j+5]=0;
+    }
     const a=b.arr;
     a[i]=x;a[i+1]=y;a[i+2]=z;a[i+3]=w;a[i+4]=h;a[i+5]=d;
     const cy=Math.cos(ry),sy=Math.sin(ry),cx=Math.cos(rx),sx=Math.sin(rx),cz=Math.cos(rz),sz=Math.sin(rz);
@@ -342,6 +442,16 @@ const makeRenderer = canvas => {
       gl.bindBuffer(AB,b.buffer);
       if(b.capacity<b.arr.length){gl.bufferData(AB,b.arr.byteLength,gl.DYNAMIC_DRAW);b.capacity=b.arr.length}
       gl.bufferSubData(AB,0,b.arr,0,b.count*16);
+      if(temporal){
+        gl.bindBuffer(AB,b.motion);
+        if(b.motionSize<b.stream.length){gl.bufferData(AB,b.stream.byteLength,gl.DYNAMIC_DRAW);b.motionSize=b.stream.length}
+        gl.bufferSubData(AB,0,b.stream,0,b.count*6);
+      }
+      if(b.moving!==temporal){
+        gl.bindVertexArray(b.vao);
+        for(let i=7;i<=8;i++)if(temporal)gl.enableVertexAttribArray(i);else gl.disableVertexAttribArray(i);
+        b.moving=temporal;
+      }
     }
   }
   function batches(isDepth){
@@ -365,14 +475,35 @@ const makeRenderer = canvas => {
   const sunF=norm([.60,-.388,.695]),sunR=norm(cross(sunF,[0,1,0])),sunU=cross(sunR,sunF);
   function render(town,s,cam,opts){
     const {eye,aim,fov}=cam, {w,h,flash,time,quality:q,rain,pulses}=opts;
-    if(bw!==w||bh!==h){resize(w,h);bw=w;bh=h}
+    film=!opts.legacy&&q>.06;
+    temporal=film&&q>.57&&!opts.still;
+    if(bw!==w||bh!==h||allocatedHDR!==(film&&hdr)||temporal!==hasMotion){resize(w,h);bw=w;bh=h}
     const fwd=norm(minus(aim,eye)),right=norm(cross(fwd,[0,1,0])),up=cross(right,fwd);
     const ty=Math.tan(fov*Math.PI/360),tx=ty*w/h;
     const near=eye[1]<6?.2:Math.min(3,eye[1]*.018+.32),far=6000;
     const matrix=vp(eye,right,up,fwd,1/tx,1/ty,(far+near)/(far-near),-2*far*near/(far-near));
     const ray=new Float32Array([...right.map(x=>x*tx),...up.map(x=>x*ty),...fwd]);
+    // Subpixel offsets must be applied to the view rays as well as geometry.
+    // Never reuse history after an orbit cut, restart, lightning or a new view.
+    const dt=prev?time-prev.time:0;
+    const reuse=!!(prev&&temporal&&prev.sim===s&&dt>=0&&dt<=.115&&Math.abs(flash-prev.flash)<.16
+      &&Math.abs((opts.night||0)-prev.night)<.095&&dot(prev.fwd,fwd)>.984
+      &&Math.abs(prev.fov-fov)<3&&Math.hypot(...minus(eye,prev.eye))<26&&prev.chase===opts.chase);
+    if(!reuse)seq=0;
+    const phase=seq++%8;
+    const jx=reuse?([0,-.25,.25,-.375,.125,-.125,.375,-.4375][phase])*2/w:0;
+    const jy=reuse?([-.1667,.1667,-.3889,-.0556,.2778,-.2778,.0556,.3889][phase])*2/h:0;
+    for(let i=0;i<16;i+=4){
+      matrix[i]+=jx*matrix[i+3];
+      matrix[i+1]+=jy*matrix[i+3];
+    }
+    for(let i=0;i<3;i++)ray[i+6]-=jx*ray[i]+jy*ray[i+3];
+    const oldMatrix=reuse?prev.matrix:matrix;
+    const dJx=reuse?jx-prev.jx:0,dJy=reuse?jy-prev.jy:0;
     const span=130+s.radius*3.2;
     const sun=vp([s.x,15,s.z],sunR,sunU,sunF,1/span,1/span,1/800,0,true);
+    // Keep stationary roofs on the same shadow texel as the camera moves.
+    if(film){sun[12]=Math.round(sun[12]*1024)/1024;sun[13]=Math.round(sun[13]*1024)/1024}
     for(let b of all)b.count=0;
     // A single 12 km triangle loses precision at grazing angles on some GPUs.
     for(let x=-5600;x<=5600;x+=800)for(let z=-5600;z<=5600;z+=800)
@@ -399,10 +530,13 @@ const makeRenderer = canvas => {
       if(l.uEye)gl.uniform3fv(l.uEye,eye);
       if(l.uStorm)gl.uniform2f(l.uStorm,s.x,s.z);
       if(l.uVel)gl.uniform2f(l.uVel,s.vx,s.vz);
-      for(const [k,v] of Object.entries({uNoise:0,uTrack:1,uShadow:2,uScene:3,uDepth:4,uPool:5}))if(l[k])gl.uniform1i(l[k],v);
-      for(const [k,v] of Object.entries({uNight:opts.night||0,uQuality:q,uTime:time,uLevel:s.level,uFlash:flash,uRadius:s.radius,uBurst:s.burst,uNear:near,uFar:far,uRain:rain}))if(l[k])gl.uniform1f(l[k],v);
+      for(const [k,v] of Object.entries({uNoise:0,uTrack:1,uShadow:2,uScene:3,uDepth:4,uPool:5,uDome:13,uFinish:14,uMotion:15}))if(l[k])gl.uniform1i(l[k],v);
+      for(const [k,v] of Object.entries({uFilm:+film,uHalf:+(film&&hdr),uDt:reuse?dt:0,uNight:opts.night||0,uQuality:q,uTime:time,uLevel:s.level,uFlash:flash,uRadius:s.radius,uBurst:s.burst,uNear:near,uFar:far,uRain:rain}))if(l[k])gl.uniform1f(l[k],v);
+      if(l.uPrev)gl.uniformMatrix4fv(l.uPrev,false,oldMatrix);
+      if(l.uRes)gl.uniform2f(l.uRes,w,h);
       return l;
     }
+    if(film)radiance(bind,opts,s,eye);
     lightPools(s,visible,pulses);
     gl.enable(gl.DEPTH_TEST);gl.depthFunc(gl.LEQUAL);gl.depthMask(true);gl.disable(gl.BLEND);gl.disable(gl.CULL_FACE);
     if(q>.06){
@@ -411,18 +545,21 @@ const makeRenderer = canvas => {
       gl.enable(gl.POLYGON_OFFSET_FILL);gl.polygonOffset(1.3,1);batches(true);gl.disable(gl.POLYGON_OFFSET_FILL);
     }
     gl.bindFramebuffer(FB,mainFb);gl.viewport(0,0,w,h);
+    if(temporal)gl.drawBuffers([gl.COLOR_ATTACHMENT0,gl.COLOR_ATTACHMENT1]);
     gl.clear(gl.COLOR_BUFFER_BIT|gl.DEPTH_BUFFER_BIT);
     const l=bind(opaque);gl.uniformMatrix4fv(l.uVP,false,matrix);gl.uniformMatrix4fv(l.uSun,false,sun);batches(false);
-    grass(town,s,matrix,sun,eye,opts);
-    chaff(matrix,s,q,flash);
+    if(temporal)gl.drawBuffers([gl.COLOR_ATTACHMENT0]);
+    grass(town,s,matrix,sun,eye,opts,film,hdr);
+    chaff(matrix,s,q,flash,film,hdr,opts.night||0);
     gl.bindFramebuffer(FB,null);gl.disable(gl.DEPTH_TEST);
-    if(q>.06)optics.begin(w,h);
+    if(q>.06)optics.begin(w,h,film,temporal);
     const u=bind(resolve);
     gl.uniformMatrix3fv(u.uRay,false,ray);
     gl.uniform2f(u.uRes,w,h);
     gl.uniform4fv(u["uPulse[0]"],pulses);
     gl.drawArrays(gl.TRIANGLES,0,3);
-    if(q>.06)optics.end(bind,ray);
+    if(q>.06)optics.end(bind,ray,{film,temporal,reuse,dt,jx,jy,dJx,dJy,blur:opts.blur!==false});
+    prev=temporal?{matrix,jx,jy,time,flash,sim:s,fov,eye:eye.slice(),fwd,night:opts.night||0,chase:opts.chase}:null;
     return all.reduce((a,m)=>a+m.count,0);
   }
   return {render,track,clear};

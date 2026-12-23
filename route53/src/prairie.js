@@ -80,11 +80,13 @@ function makePrairie(gl,program){
     uniform sampler2D blades;
     in vec2 uv;
     in vec3 light;
-    out vec4 color;
+    uniform float encodeHDR,develop;
+out vec4 color;
     void main(){
       vec4 b=texture(blades,uv,-.94);
       if(b.a<.24)discard;
-      color=vec4(sqrt(light*(.715+.51*b.r+.21*b.g)/3.),1.);
+      vec3 c=light*(.715+.51*b.r+.21*b.g);
+      color=vec4(develop<.5?sqrt(c/3.):encodeHDR>.5?c*c:c*.35355339,1.);
     }`);
   const T=gl.TEXTURE_2D;
   function map(unit,size,h){
@@ -148,11 +150,11 @@ function makePrairie(gl,program){
     gl.texImage2D(T,0,gl.RGBA,gl.RGBA,gl.UNSIGNED_BYTE,mask.canvas);
     gl.activeTexture(gl.TEXTURE0);
   }
-  return function drawGrass(town,sim,matrix,sun,eye,opts){
+  return function drawGrass(town,sim,matrix,sun,eye,opts,film,hdr){
     if(opts.quality<.25||eye[1]>=28)return;
     if(town!==county||Math.abs(eye[0]-ox)>70||Math.abs(eye[2]-oz)>70)refresh(town,sim,eye);
     const side=opts.quality>.6?152:104;
-    gl.useProgram(p);
+    gl.useProgram(p);gl.uniform1f(l.develop,+film);gl.uniform1f(l.encodeHDR,+hdr);
     gl.uniformMatrix4fv(l.vp,false,matrix);
     gl.uniformMatrix4fv(l.sun,false,sun);
     gl.uniform3fv(l.eye,eye);gl.uniform2f(l.origin,ox,oz);

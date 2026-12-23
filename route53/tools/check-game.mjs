@@ -30,6 +30,12 @@ const check=()=>{
     assert(state==='menu','Menu opens');
     render();
     const savedNight=night;
+    key('KeyB');render();
+    assert(state==='compare'&&original.width===display.width,'Captured both views at equal size');
+    key('ArrowLeft');
+    assert(handle.getAttribute('aria-valuenow')==='47','Divider accepts keys');
+    key('Escape');
+    assert(state==='menu','Return to menu from comparison');
     key('KeyN');
     assert(night!==savedNight&&$('lighting').value===String(+night),'Keyboard changes sky and panel selection');
     click('clock');
@@ -46,6 +52,8 @@ const check=()=>{
     assert(s.stats.buildings>0,'Structural failure');
     render();
     const before=[runTick,s.time,s.score,JSON.stringify(s.stats)].join();
+    key('KeyB');render();tick(now()+.3);key('KeyB');
+    assert(state==='playing'&&before===[runTick,s.time,s.score,JSON.stringify(s.stats)].join(),'Comparison freezes live run');
     const from=camera();key('KeyV');
     assert(state==='photo'&&$('hud').hidden,'Photo mode hides gameplay and pauses');
     assert(Math.abs(shotView().eye[0]-from.eye[0])<.01,'Continuity entering photo mode');
@@ -55,6 +63,8 @@ const check=()=>{
     assert(shotView().aim[1]===72&&shotView().fov===36,'Photo framing and zoom');
     tick(now()+.05);
     assert(before===[runTick,s.time,s.score,JSON.stringify(s.stats)].join(),'Reframing leaves physics and score frozen');
+    click('checkPhoto');render();click('stopCompare');
+    assert(state==='photo'&&before===[runTick,s.time,s.score,JSON.stringify(s.stats)].join(),'Compare and return to photo');
     key('Escape');
     assert(state==='playing','Esc resumes storm after photo');
     click('camera');render();

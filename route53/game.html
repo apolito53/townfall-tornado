@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
 <meta name="theme-color" content="#10191f">
-<title>Townfall Tornado • Route 53 • For Nick</title>
+<title>Townfall Tornado • Route 53 • Cinematic • For Nick</title>
 <style>/*STYLE*/</style>
 </head>
 <body>
@@ -58,6 +58,7 @@
     <button class="main" id="play"><svg><use href="#twist"/></svg><span>Touch down</span><svg><use href="#arrow"/></svg></button>
     <div class="foot"><span id="best"></span><button id="guide">Controls &amp; settings <svg><use href="#sliders"/></svg></button></div>
   </div>
+  <button id="inspect" title="Compare graphics (B)"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="2" y="5" width="20" height="14" rx="2"/><path d="M12 2v20M8 10l-2 2 2 2m8-4 2 2-2 2"/></svg>Compare graphics <kbd>B</kbd></button>
   <small id="signature">FOR NICK <em> // </em> ROUTE 53</small>
 </main>
 <div id="controls" hidden>
@@ -87,7 +88,7 @@
 <section id="photo" hidden aria-label="Photo mode">
   <div id="photoTop">
     <button id="backToStorm" title="Resume (V or Esc)">‹ Resume</button>
-    <small>Photo mode <em> / </em> Drag to orbit</small>
+    <button id="checkPhoto" title="Compare graphics (B)">Compare <kbd>B</kbd></button>
     <button id="save">Save PNG</button>
   </div>
   <div id="photoBar">
@@ -95,6 +96,15 @@
     <label>Aim up<input id="framing" type="range" min="0" max="175"></label>
     <button id="photoHour" title="Switch lighting (N)">Night</button>
   </div>
+</section>
+<section id="splitView" hidden aria-label="Frozen graphics comparison">
+  <canvas id="originalFrame" width="1" height="1" aria-hidden="true"></canvas>
+  <div id="handle" tabindex="0" role="slider" aria-label="Width of original view" aria-valuemin="0" aria-valuemax="100" aria-valuenow="50">
+    <span><svg viewBox="0 0 32 24" aria-hidden="true"><path d="M10 6l-6 6 6 6m12-12 6 6-6 6"/></svg></span>
+  </div>
+  <small id="oldLabel">Original</small>
+  <small id="newLabel">Cinematic</small>
+  <div class="wipeTools"><button id="stopCompare">‹ Back</button><small>Drag to compare</small><button id="compareHour">Night</button></div>
 </section>
 <div id="overlay" hidden>
   <article id="panel">
@@ -109,14 +119,16 @@
         <div><span>Orbit &amp; zoom</span><b>Right drag · wheel</b></div>
         <div><span>Surge</span><b>Space</b></div>
         <div><span>Chaser cam · night mode</span><b>C · N</b></div>
+        <div><span>Compare graphics</span><b>B</b></div>
         <div><span>Photo mode · hide HUD · pause</span><b>V · H · Esc</b></div>
       </div>
       <p id="tips">Drive into light structures to grow. Trigger Surge near a roof or vehicle to launch it. Keep hitting targets within 4.5 seconds to build your combo.</p>
       <label>Lighting<select id="lighting"><option value="0">Sunset</option><option value="1">Night</option></select></label>
-      <label>Graphics<select id="quality"><option value="auto">Auto</option><option value="low">Low</option><option value="med">Balanced</option><option value="high">High</option></select></label>
+      <label>Rendering<select id="look"><option value="cinema">Cinematic</option><option value="original">Original</option></select></label>
+      <label>Graphics<select id="quality"><option value="auto">Auto</option><option value="low">Low · basic</option><option value="med">Balanced</option><option value="high">High</option></select></label>
       <label>Camera height<input id="pitch" type="range" min="10" max="67" value="28"></label>
       <label>Camera distance<input id="zoom" type="range" min="65" max="180" value="100"></label>
-      <div id="toggles"><label><input id="minimal" type="checkbox">Reduce flashes</label><label><input id="follow" type="checkbox">Chaser auto-steer (assisted score)</label></div>
+      <div id="toggles"><label><input id="blur" type="checkbox">Motion blur</label><label><input id="minimal" type="checkbox">Reduce flashes</label><label><input id="follow" type="checkbox">Chaser auto-steer (assisted score)</label></div>
       <div class="choose" id="editLevel" aria-label="Change intensity" hidden></div>
     </div>
     <button class="main" id="resume">Resume</button>

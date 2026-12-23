@@ -65,7 +65,7 @@ function townfall(){
     $('clock').querySelector('span').textContent=night?'Sunset':'Night';
     $('clock').title='Switch to '+(night?'sunset':'night')+' (N)';
     document.body.classList.toggle('night',night);
-    if(state==='paused'||state==='result'||state==='photo'||$('minimal').checked)exposure=+night;
+    if(state==='paused'||state==='result'||state==='photo'||state==='compare'||$('minimal').checked)exposure=+night;
     viewDirty=true;
   }
   setNight(night,false);
@@ -78,12 +78,14 @@ function townfall(){
     state=name;
     $('cover').hidden=true;
     $('menu').hidden=name!=='menu';
+    $('splitView').hidden=name!=='compare';
+    if(name==='compare')$('perf').hidden=true;
     $('photo').hidden=name!=='photo';
     $('controls').hidden=!['menu','playing'].includes(name)||hide;
     $('hud').hidden=name!=='playing'||hide;
     $('hiddenHud').hidden=name!=='playing'||!hide;
     $('pause').hidden=name!=='playing';
-    $('overlay').hidden=name==='playing'||name==='menu'||name==='photo';
+    $('overlay').hidden=name==='playing'||name==='menu'||name==='photo'||name==='compare';
     $('overlay').scrollTop=0;
     release();
     sound();launchCursor();
@@ -119,10 +121,11 @@ function townfall(){
     zoom=Number($('zoom').value)/100;pitch=Number($('pitch').value);
     viewDirty=true;
   }
+  let slowFrames=0;
   function qualitySettings(){
     const k=$('quality').value;
     [quality,scale]=({low:[0,.63],med:[.52,.83],high:[1,1],auto:coarse?[.52,.78]:[.83,1]})[k];
-    average=.016;stash('quality',k);viewDirty=true;
+    average=.016;slowFrames=0;stash('quality',k);viewDirty=true;
   }
   function syncCamera(){
     $('feed').hidden=!chase;
@@ -211,6 +214,61 @@ function townfall(){
   bind('photoHour',()=>setNight(!night));
   $('lens').oninput=()=>{still.fov=+$('lens').value;viewDirty=true};
   $('framing').oninput=()=>{still.target[1]=+$('framing').value;viewDirty=true};
+  // The wipe captures two renderings once. Pointer motion only changes the
+  // CSS clip, leaving the game clock, audio events, and both buffers alone.
+  let inspection=null;
+  const split=$('splitView'), original=$('originalFrame'), handle=$('handle');
+  function wipe(percent){
+    const at=clamp(percent,0,100);
+    split.style.setProperty('--cut',at+'%');
+    handle.setAttribute('aria-valuenow',Math.round(at));
+    handle.setAttribute('aria-valuetext',Math.round(at)+'% original');
+    const margin=Math.min(48,13200/innerWidth);
+    $('oldLabel').hidden=at<margin;
+    $('newLabel').hidden=at>100-margin;
+  }
+  function inspect(){
+    if(inspection){
+      const {from,perf}=inspection;
+      $('perf').hidden=perf;
+      inspection=null;
+      original.width=original.height=1;
+      screen(from);
+      if(from==='playing')hud();
+      return;
+    }
+    if(!['menu','playing','photo'].includes(state))return;
+    const cam=state==='photo'?shotView():state==='playing'&&previousView?previousView:camera();
+    inspection={from:state,cam,perf:$('perf').hidden};
+    wipe(50);
+    screen('compare');
+    handle.focus({preventScroll:true});
+    drawText('compareHour',night?'Sunset':'Night');
+  }
+  function compare(hour){
+    const maxPixels=coarse?1152000:2400000;
+    const f=Math.min(Math.max(1,devicePixelRatio||1),Math.sqrt(maxPixels/(innerWidth*innerHeight)));
+    const w=Math.max(4,Math.round(innerWidth*f)),h=Math.max(4,Math.round(innerHeight*f));
+    const isMenu=inspection.from==='menu';
+    const o={w,h,quality:1,flash:lightning(isMenu?(s.time+3)%14:s.time-strike),
+      time:s.time,night:hour,rain:chase&&!$('minimal').checked?1.4:.72,
+      pulses:$('minimal').checked?quietPulses:pulses,still:true,legacy:true};
+    renderer.render(town,s,inspection.cam,o);
+    original.width=w;original.height=h;
+    original.getContext('2d',{alpha:false}).drawImage(display,0,0);
+    o.legacy=false;
+    renderer.render(town,s,inspection.cam,o);
+    viewDirty=false;
+  }
+  split.onpointerdown=e=>{
+    if(e.target.closest('button'))return;
+    split.setPointerCapture(e.pointerId);
+    wipe(100*e.clientX/innerWidth);
+    handle.focus({preventScroll:true});
+  };
+  split.onpointermove=e=>{if(split.hasPointerCapture(e.pointerId))wipe(100*e.clientX/innerWidth)};
+  function compareNight(){setNight(!night);drawText('compareHour',night?'Sunset':'Night')}
+  bind('inspect',inspect);bind('checkPhoto',inspect);bind('stopCompare',inspect);bind('compareHour',compareNight);
   function release(){
     keys.clear();joystick=orbit=null;press=clickBurst=false;
     $('nub').style.transform='none';
@@ -280,6 +338,18 @@ function townfall(){
   }
   function handleKey(e){
     const k=e.code;
+    if(!e.repeat&&k==='KeyB'&&!e.ctrlKey&&!e.metaKey){inspect();return}
+    if(state==='compare'){
+      if(!e.repeat&&(k==='Escape'||k==='KeyP'))inspect();
+      if(!e.repeat&&k==='KeyN')compareNight();
+      if(k==='ArrowLeft'||k==='ArrowRight'||k==='Home'||k==='End'){
+        e.preventDefault();
+        const at=+handle.getAttribute('aria-valuenow');
+        wipe(k==='Home'?0:k==='End'?100:at+(k==='ArrowLeft'?-3:3));
+      }
+      if(!e.repeat&&k==='KeyF')full();
+      return;
+    }
     if(k==='KeyV'&&!e.repeat&&!e.ctrlKey&&!e.metaKey){photograph();return}
     if(state==='photo'){
       if(e.repeat)return;
@@ -323,7 +393,18 @@ function townfall(){
   $('zoom').oninput=$('pitch').oninput=cameraSettings;
   $('quality').value=stash('quality')||'auto';$('quality').onchange=qualitySettings;qualitySettings();
   $('minimal').checked=stash('minimal')==='true'||matchMedia('(prefers-reduced-motion: reduce)').matches;
-  $('minimal').onchange=()=>stash('minimal',$('minimal').checked);
+  $('look').value=stash('look')==='original'?'original':'cinema';
+  $('blur').checked=stash('blur')!=='false';
+  function effects(){
+    const enabled=$('look').value==='cinema'&&$('quality').value!=='low';
+    $('blur').disabled=!enabled||$('minimal').checked||$('quality').value==='med';
+    viewDirty=true;
+  }
+  $('look').onchange=()=>{stash('look',$('look').value);effects()};
+  $('minimal').onchange=()=>{stash('minimal',$('minimal').checked);effects()};
+  $('quality').addEventListener('change',effects);
+  $('blur').onchange=()=>stash('blur',$('blur').checked);
+  effects();
   $('follow').checked=stash('follow')!=='false';
   $('follow').onchange=()=>stash('follow',$('follow').checked);
   if(coarse)drawText('tips','Drag to steer. Use a second finger to orbit. Tap Surge to tear roofs loose and send cars flying. Chaser puts you on the roadside. Keep hitting targets within 4.5 seconds for a combo.');
@@ -550,6 +631,7 @@ function townfall(){
     }
   }
   function draw(save=false){
+    if(state==='compare'){compare(+night);return}
     const inMenu=state==='menu'||state==='paused'&&pausedFrom==='menu';
     const time=inMenu?menuTime:s.time;
     const factor=save?Math.min(3,2400/Math.max(innerWidth,innerHeight),Math.sqrt(3456000/(innerWidth*innerHeight))):Math.min(quality===1?1.5:1,devicePixelRatio||1,Math.sqrt((quality===1?2700000:quality<.1?950000:1720000)/(innerWidth*innerHeight)))*scale;
@@ -557,8 +639,10 @@ function townfall(){
     const cam=state==='photo'?shotView():camera();
     if(state==='playing')previousView=cam;
     flash=lightning(inMenu?(time+3)%14:s.time-strike);
-    const count=renderer.render(town,s,cam,{w,h,time,quality:save?1:quality,flash,night:exposure,rain:chase&&!$('minimal').checked?1.4:.72,pulses:$('minimal').checked?quietPulses:pulses});
-    if(!$('perf').hidden)drawText('perf',Math.round(1/average)+' FPS  '+w+'×'+h+'  '+count+' instances  •  '+s.pool.filter(p=>p.alive).length+' / '+s.pool.length+' debris');
+    const count=renderer.render(town,s,cam,{w,h,time,quality:save?1:quality,legacy:$('look').value==='original',
+      still:save||state==='photo'||state==='paused'||state==='result',chase,blur:$('blur').checked&&!$('minimal').checked,
+      flash,night:exposure,rain:chase&&!$('minimal').checked?1.4:.72,pulses:$('minimal').checked?quietPulses:pulses});
+    if(!$('perf').hidden)drawText('perf',Math.round(1/average)+' FPS  '+w+'×'+h+'  '+count+' instances  •  '+s.pool.filter(p=>p.alive).length+' / '+s.pool.length+' debris · '+(quality<.1?'Basic':$('look').value==='original'?'Original':quality>.57?'Cinematic + TAA':'Cinematic'));
     viewDirty=false;
   }
   const quietPulses=new Float32Array(16);
@@ -573,11 +657,13 @@ function townfall(){
       if(delta>.001){
         average+=.06*(Math.min(delta,.25)-average);
         if($('quality').value==='auto'&&t-frameTime>1.5){
+          // Shed temporal buffers and long reflection traces first. Do not
+          // change the simulation clock to cope with a fill-rate limit.
           if(average>.029){
-            scale=Math.max(.5,scale-.1);
-            quality=scale<.62?0:scale<.78?.43:.8;
-          }else if(average<.0185&&scale<1){
-            scale=Math.min(1,scale+.06);quality=scale>.83?.85:.46;
+            scale=Math.max(.5,scale-(average>.054?.16:.085));
+            quality=scale<.61?0:scale<.8||average>.041?.47:.81;
+          }else if(average<.0185&&(scale<1||quality<.57)){
+            scale=Math.min(1,scale+.052);quality=scale>.86?.85:.48;
           }
           frameTime=t;
         }
@@ -590,6 +676,14 @@ function townfall(){
       }
       draw();
     }else if(state==='menu'){
+      // The menu also draws the live storm. Limit its cost on slow GPUs
+      // without interpreting the deliberate 32 fps menu cap as a slowdown.
+      if($('quality').value==='auto'){
+        slowFrames=delta>.046?slowFrames+1:Math.max(0,slowFrames-1);
+        if(slowFrames>=8&&scale>.64){
+          slowFrames=0;scale=Math.max(.64,scale-.13);quality=.5;
+        }
+      }
       menuTime+=Math.min(delta,.12);s.time=menuTime;
       if(viewDirty||t-timer>=1/32){
         for(const o of s.objects)if(o.traffic){

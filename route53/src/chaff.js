@@ -89,8 +89,14 @@ void main() {
   const fragment = `#version 300 es
 precision highp float;
 in vec3 vColor;
+uniform float encodeHDR,develop;
 out vec4 color;
-void main(){ color=vec4(sqrt(max(vColor,vec3(0.))/3.),1.); }`;
+uniform float moon;
+void main(){
+  vec3 c=max(vColor,vec3(0.));
+  if(develop>.5)c*=mix(vec3(1.),vec3(.26,.41,.73),moon);
+  color=vec4(develop<.5?sqrt(c/3.):encodeHDR>.5?c*c:c*.35355339,1.);
+}`;
 
   const program = gl.createProgram();
   for (const [type, source] of [[gl.VERTEX_SHADER, vertex], [gl.FRAGMENT_SHADER, fragment]]) {
@@ -108,6 +114,7 @@ void main(){ color=vec4(sqrt(max(vColor,vec3(0.))/3.),1.); }`;
     throw new Error('Chaff program: ' + gl.getProgramInfoLog(program));
   }
   const loc = name => gl.getUniformLocation(program, name);
+  const develop=loc('develop'),encodeHDR=loc('encodeHDR'),moon=loc('moon');
   const view = loc('uView'), radius = loc('uRadius'), flashLoc = loc('uFlash');
   const origin = loc('uOrigin'), drift = loc('uDrift'), turn = loc('uTurn');
   const vao = gl.createVertexArray(), texture = gl.createTexture();
@@ -127,7 +134,7 @@ void main(){ color=vec4(sqrt(max(vColor,vec3(0.))/3.),1.); }`;
   gl.activeTexture(gl.TEXTURE0);
 
   let clock = 0, last = 0;
-  function drawChaff(viewProj,sim,quality,flash) {
+  function drawChaff(viewProj,sim,quality,flash,film,hdr,night) {
     // Integrate the phase. Multiplying total elapsed time by varying wind
     // speed directly would make every fragment teleport during a level-up.
     const r = Math.max(1,sim.radius);
@@ -139,6 +146,7 @@ void main(){ color=vec4(sqrt(max(vColor,vec3(0.))/3.),1.); }`;
     gl.bindVertexArray(vao);
     gl.activeTexture(gl.TEXTURE6);
     gl.bindTexture(gl.TEXTURE_2D,texture);
+    gl.uniform1f(develop,+film);gl.uniform1f(encodeHDR,+hdr);gl.uniform1f(moon,night);
     gl.uniformMatrix4fv(view,false,viewProj);
     gl.uniform2f(origin,sim.x,sim.z);
     gl.uniform2f(drift,sim.vx || 0,sim.vz || 0);

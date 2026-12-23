@@ -187,3 +187,34 @@ body.night .main:hover{background:#bcf0ff}
 @media(max-width:900px) and (orientation:landscape){
   main{background:linear-gradient(90deg,#060e18e0 4%,#08101dc9 36%,#081526a8 47%,transparent 65%),linear-gradient(0deg,#070e14ad,transparent 29%)}
 }
+
+/* Handle at a frozen frame. Only the clip path changes as you drag. */
+#inspect{position:absolute;bottom:var(--bottom);right:var(--right);font-weight:700;gap:9px;background:rgba(6,14,23,.84);backdrop-filter:blur(6px)}
+#inspect svg,#checkPhoto kbd{color:var(--amber)}
+#splitView{position:fixed;inset:0;--cut:50%;z-index:3;cursor:ew-resize;touch-action:none}
+#originalFrame{position:absolute;inset:0;width:100%;height:100%;clip-path:inset(0 calc(100% - var(--cut)) 0 0);pointer-events:none}
+#handle{position:absolute;left:var(--cut);top:0;bottom:0;transform:translateX(-50%);width:2px;box-shadow:0 0 10px #08121e70;background:var(--pale);outline:none}
+#handle span{position:absolute;top:50%;left:50%;transform:translate(-50%,-50%);border-radius:50%;width:46px;height:46px;display:grid;place-items:center;background:#101c26eb;border:2px solid var(--pale);box-shadow:0 3px 22px #0006}
+#handle svg{width:32px;height:24px;stroke:var(--amber);stroke-width:2.5}
+#handle:focus-visible span{outline:2px solid var(--amber);outline-offset:4px}
+#splitView>small{position:absolute;top:var(--top);padding:10px 13px;border-radius:5px;border:var(--border);background:#09141ede;letter-spacing:1.6px}
+#oldLabel{left:var(--left)}
+#newLabel{right:var(--right);color:var(--amber)}
+.wipeTools{position:absolute;bottom:var(--bottom);left:50%;transform:translateX(-50%);display:flex;align-items:center;padding:5px;gap:16px;background:#07121dec;border-radius:9px;border:var(--border);white-space:nowrap}
+.wipeTools button{width:90px;color:var(--pale);background:#20313c;border:none}
+.wipeTools button:last-child{color:var(--amber)}
+#toggles label:has(input:disabled){opacity:.53}
+@media(max-width:680px) and (orientation:portrait){
+ #inspect{top:var(--top);bottom:auto;left:var(--left);right:auto;font-size:12px;min-height:40px;padding:0 9px;gap:7px}
+ #inspect kbd,.location{display:none}
+}
+@media(max-height:460px) and (orientation:landscape){#inspect{font-size:11px;min-height:34px}}
+@media(max-width:480px){
+ #splitView small{letter-spacing:.8px;font-size:10px}
+ .wipeTools{gap:8px}
+ .wipeTools button{padding:0 9px;width:70px}
+ #photoTop{gap:4px}
+ #photoTop button{min-width:0;padding:0 10px;font-size:12px}
+ #checkPhoto kbd{display:none}
+}
+@media(max-width:350px){.wipeTools small{display:none}#inspect{font-size:11px}#inspect svg{display:none}}

@@ -457,12 +457,12 @@ const StormSim = (() => {
           const dark=o.dark && (p[11]>0||p[13]===6);
           const color=dark?0x30404a:p[7],glow=dark?(p[13]===6?-.25:0):p[11]||0;
           if((!bend && !dx && !dz && relax===1) || o.stages[j]===5){
-            put(p[0],p[1],p[2],p[3],p[4],p[5],p[6],color,p[8]||0,p[9]||0,p[10]||0,glow,null,p[13]);
+            put(p[0],p[1],p[2],p[3],p[4],p[5],p[6],color,p[8]||0,p[9]||0,p[10]||0,glow,o.traffic,p[13]);
           }else{
             const h=p[2]*relax;
             const flap=o.stages[j]===2 && o.structural ? o.damage*.98*Math.sin(o.phase+this.time*13) : 0;
             put(p[0],p[1]+dx+lx*h,h*shift+Math.abs(flap),p[3]+dz+lz*h,
-              p[4],p[5]*relax,p[6],color,p[8]||0,(p[9]||0)+lz+flap*.43,(p[10]||0)-lx,glow,null,p[13]);
+              p[4],p[5]*relax,p[6],color,p[8]||0,(p[9]||0)+lz+flap*.43,(p[10]||0)-lx,glow,o.traffic,p[13]);
           }
         }
         // Persistent collapsed remains. Variation is a deterministic function
@@ -497,10 +497,10 @@ const StormSim = (() => {
             const y1=cx*y-sx*z, z1=sx*y+cx*z;
             const x2=cz*x-sz*y1,y2=sz*x+cz*y1;
             put(c[0],p.x+scale*(cy*x2+sy*z1),p.y+scale*y2,p.z+scale*(cy*z1-sy*x2),
-              c[4]*scale,c[5]*scale,c[6]*scale,c[7],p.ry+(c[8]||0),(c[0]==='cyl' ? 0 : p.rx)+(c[9]||0),p.rz+(c[10]||0),c[11]||0,null,c[13]);
+              c[4]*scale,c[5]*scale,c[6]*scale,c[7],p.ry+(c[8]||0),(c[0]==='cyl' ? 0 : p.rx)+(c[9]||0),p.rz+(c[10]||0),c[11]||0,p,c[13]);
           }
         }else{
-          put(p.shape,p.x,p.y,p.z,p.w*scale,p.h*scale,p.d*scale,p.color,p.ry,p.rx,p.rz,p.glow,null,p.material);
+          put(p.shape,p.x,p.y,p.z,p.w*scale,p.h*scale,p.d*scale,p.color,p.ry,p.rx,p.rz,p.glow,p,p.material);
         }
       }
     }
