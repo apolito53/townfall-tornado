@@ -27,7 +27,7 @@ function makeCockpit(canvas,touchRadar){
   // North-up radar. Velocity mode projects the same local wind vectors
   // that push the pickup onto each pixel's line of sight to the receiver.
   function scan(car,velocity){
-    const {s,goal}=car,active=goal&&!car.data&&!car.pending&&car.remaining;
+    const {s,waypoint:goal}=car,active=!!goal;
     const x=active?goal.x:s.x,z=active?goal.z:s.z;
     const midX=(Math.max(car.x,x,s.x)+Math.min(car.x,x,s.x))/2;
     const midZ=(Math.max(car.z,z,s.z)+Math.min(car.z,z,s.z))/2;
@@ -73,8 +73,8 @@ function makeCockpit(canvas,touchRadar){
     sweep.addColorStop(0,'#8cffe000');sweep.addColorStop(.88,'#8cffe000');sweep.addColorStop(1,'#8cffe034');
     m.fillStyle=sweep;m.fillRect(-630,-630,1260,1260);m.restore();
     m.beginPath();m.moveTo(sx,sy);
-    for(let t=s.time+1;t<Math.min(90,s.time+27);t++){
-      const k=Intercept.forecast(t);m.lineTo(X(k.x),Z(k.z));
+    for(let t=s.time+1;t<Math.min(car.limit,s.time+27);t++){
+      const k=car.forecast(t);m.lineTo(X(k.x),Z(k.z));
     }
     m.setLineDash([8,7]);m.strokeStyle='#fff1dd';m.lineWidth=3;m.stroke();m.setLineDash([]);
     m.strokeStyle='#ff859d';m.lineWidth=2.6;

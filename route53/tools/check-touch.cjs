@@ -35,7 +35,7 @@ async function test(browser){
   await page.setContent(html.replace('/*TEST_HOOK*/',()=> '('+hook.toString()+')();return;'));
   const advance=(n=1)=>page.evaluate(n=>window.advance(n),n);
   const tap=id=>page.locator('#'+id).tap();
-  await tap('play');
+  await tap('quick');await tap('play');
   assert.equal((await advance(100)).runTick,0);
   const ids=['turnLeft','turnRight','gasPedal','brakePedal','park','cruise','drop','cabView','trackCell','radarMode','pause'];
   for(const [width,height] of [[320,568],[360,740],[390,844],[430,932],[568,320],[640,360],
@@ -65,7 +65,11 @@ async function test(browser){
   const touch=(type,...ids)=>control.send('Input.dispatchTouchEvent',{type,
     touchPoints:ids.map((id,index)=>({...positions[id],id:index+1}))});
   const down=(...ids)=>touch('touchStart',...ids);
-  const move=(...ids)=>touch('touchMove',...ids);
+  const move=async(...ids)=>{
+    await touch('touchMove',...ids);
+    // Chromium can batch pointer moves until the next rendered frame.
+    await page.evaluate(()=>new Promise(resolve=>requestAnimationFrame(()=>resolve())));
+  };
   const up=()=>touch('touchEnd');
   const upSecond=id=>control.send('Input.dispatchTouchEvent',{type:'touchEnd',touchPoints:[{...positions[id],id:2}]});
   // Use both input devices on the same touch-capable page.
@@ -181,11 +185,32 @@ async function test(browser){
   assert.equal(result.result,'clear');
   assert.equal(result.probes,1);
   await tap('restart');
-  assert.ok(await page.locator('#touchDrive').isHidden());
+  assert.ok(await page.locator('#gasPedal').isHidden());
   const replay=await advance(5400);
   assert.deepEqual([replay.result,replay.peak,replay.runTick],[result.result,result.peak,result.runTick]);
-  assert.deepEqual(errors,[]);
   console.log('PASS  Cruise, tap to deploy, escape and replay at',result.peak,'mph');
+  await tap('keepDriving');
+  assert.ok(await page.locator('#gasPedal').isVisible());
+  const drive=await advance(6000);
+  assert.ok(!drive.result&&drive.state==='playing'&&drive.runTick===result.runTick+6000);
+  for(let i=0;i<3;i++){await tap('drop');await advance(60)}
+  assert.equal((await advance()).probes,3);
+  assert.ok(await page.locator('#drop').isEnabled());
+  await tap('pause');await tap('recover');
+  const recovered=await advance(0);
+  assert.equal(recovered.health,100);
+  assert.equal(recovered.state,'playing');
+  assert.equal(recovered.speed,0);
+  await tap('pause');await tap('exit');
+  await tap('tour');await tap('play');
+  assert.equal(await page.locator('#countdown').innerText(),'5:00');
+  await tap('cruise');await advance(842);await tap('drop');await advance(660);
+  await down('park');await advance(160);
+  assert.ok((await page.locator('#target').innerText()).includes('Uploading'));
+  await advance(180);await up();
+  assert.ok((await page.locator('#directive').innerText()).includes('100+'));
+  assert.deepEqual(errors,[]);
+  console.log('PASS  Continue in Free Drive, reuse probes, recover, select Field Tour and park at the relay');
 }
 (async()=>{
   const browser=await chromium.launch({executablePath:process.env.CHROMIUM_PATH,

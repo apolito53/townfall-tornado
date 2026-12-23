@@ -6,23 +6,9 @@ const Intercept = (() => {
   const sat=x=>clamp(x,0,1);
   const mix=(x,y,t)=>x+(y-x)*t;
   const length=Math.hypot;
-  // Forecast waypoints in seconds, metres east, metres south, EF class.
-  const track=[[0,86,483,2.8],[10,47,410,2.52],[25,-40,324,3.2],
-               [37,-169,230,3.6],[48,-220,96,3.12],[58,-164,-29,2.53],
-               [70,-40,-172,3.54],[81,90,-256,4.06],[90,224,-318,2.09]];
-  const crossings=[{x:-40,z:324,t:25,name:'Maple Grove'},
-    {x:-220,z:96,t:48,name:'West junction'},{x:-40,z:-172,t:70,name:'Downtown'},
-    {x:86,z:-253,t:81,name:'North road'}];
-  function forecast(time){
-    let i=0;
-    while(i<track.length-2 && time>track[i+1][0])i++;
-    const a=track[Math.max(i-1,0)],b=track[i],c=track[i+1],d=track[Math.min(i+2,track.length-1)];
-    const span=c[0]-b[0],u=sat((time-b[0])/span),v=1-u;
-    // Cubic Hermite segments with shared derivatives at each waypoint.
-    const coord=k=>mix(b[k],c[k],u*u*(3-2*u))+span*u*v*(
-      v*(c[k]-a[k])/(c[0]-a[0])-u*(d[k]-b[k])/(d[0]-b[0]));
-    return {x:coord(1),z:coord(2),ef:coord(3)};
-  }
+  // Fixed destinations sit on the north-south highway, out of the lots.
+  const relay={x:-40,z:-86,name:'City relay'};
+  const base={x:-40,z:471,name:'Red Barn'};
   function roadAt(roads,x,z,heading){
     let road;
     for(const r of roads){
@@ -52,9 +38,13 @@ const Intercept = (() => {
     s.mph=Math.round(mix(speeds[n],speeds[n+1],a));
     s.reach=s.radius*2.8;
   }
-  const field=Array.from({length:181},(_,i)=>forecast(i/2));
+  const field=Array.from({length:181},(_,i)=>ChaseTrack.forecast(i/2));
   class Mission {
-    constructor(s,town){
+    constructor(s,town,variant='quick'){
+      this.free=variant==='drive';this.tour=variant==='tour';
+      this.limit=this.free?Infinity:this.tour?300:90;
+      this.stage='probe';this.upload=0;this.first=null;
+      this.drops=0;this.samples=0;this.recoveries=0;
       this.s=s;this.roads=town.streets;
       this.x=-38.12;this.z=718;this.heading=0;this.steer=0;
       this.rack=0;this.reverseWait=0;
@@ -71,11 +61,11 @@ const Intercept = (() => {
         if(o.traffic?.vz<0){o.destroyed=true;continue}
         if(o.structural||['pole','tree','car'].includes(o.kind))this.solids.push(o);
       }
-      const f=forecast(0);
+      const f=this.forecast(0);
       s.x=f.x;s.z=f.z;forceCell(s,f);
       this.air=wind(s,this.x,this.z);
       this.updateGoal();
-      this.radio('North on 53. Drop a probe at Maple Grove.',5);
+      this.radio(this.free?'County open. Follow the storm or explore.':'North on 53. Drop a probe at Maple Grove.',5);
     }
     radio(line,duration=3.2,cue='radio'){
       this.call=line;this.callTime=this.s.time+duration;this.cue=cue;
@@ -94,15 +84,50 @@ const Intercept = (() => {
     get speedMph(){return Math.round(Math.abs(this.speed)*mph)}
     get remaining(){return 3-this.probes.length}
     get clearance(){return Math.max(0,Math.ceil(this.escape-this.air.d))}
+    get threshold(){return this.stage==='strong'?100:75}
+    get station(){return this.stage==='relay'||this.stage==='home'}
+    get atStation(){return this.station&&this.distance<=32}
+    get canDrop(){return !this.station&&(this.free||this.tour||this.remaining>0)}
+    get navigating(){return this.station||!!(this.goal&&!this.data&&!this.pending&&this.canDrop)}
+    get waypoint(){
+      // Let the driver leave a likely intercept while the probe transmits.
+      if(this.tour&&this.pending)return this.stage==='probe'?relay:base;
+      return this.navigating?this.goal:null;
+    }
+    forecast(time){return ChaseTrack.forecast(time,this.free||this.tour)}
+    keepDriving(){
+      this.free=true;this.tour=false;this.limit=Infinity;
+      this.stage='probe';this.data=false;this.result='';
+      this.track.length=0;this.updateGoal();
+      if(this.health<=0)this.recover();
+      else this.radio('Free drive. Stay out as long as you like.');
+    }
+    recover(){
+      if(!this.free)return;
+      // Closed northbound lane, outside the crossing traffic. Keep the
+      // world, clock, instruments in the field and distance travelled.
+      const z=[-780,-440,-80,260,580,920].filter(z=>
+        length(this.s.x+38.12,this.s.z-z)>330).sort((a,b)=>Math.abs(a-this.z)-Math.abs(b-this.z))[0];
+      this.x=-38.12;this.z=z;this.heading=z<this.s.z?Math.PI:0;
+      this.rack=this.steer=this.reverseWait=this.speed=this.side=this.vx=this.vz=0;
+      this.shock=this.roll=this.pitch=this.chassis=this.cross=this.pedal=0;
+      this.contact=1;this.health=100;this.brake=this.offroad=false;
+      this.air=wind(this.s,this.x,z);this.recoveries++;
+      this.updateGoal();
+      this.radio('Truck recovered on Route 53. Back at 100%.');
+    }
     // Fast drops slide a little before the anchor bites. Speed, heading
     // and lateral slip all affect the actual sampling position.
     drop(){
-      if(this.cooldown>0)return;
-      if(!this.remaining){this.radio('Rack empty. Watch the telemetry.');return}
+      if(this.cooldown>0||this.station)return;
+      if(!this.canDrop){this.radio('Rack empty. Watch the telemetry.');return}
+      // Longer runs keep three channels. A fourth drop reuses the oldest.
+      if(!this.remaining)this.probes.shift();
+      const id=this.drops++%3+1;
       this.cooldown=.65;
       this.probes.push({x:this.x-2.85*Math.sin(this.heading),z:this.z+2.85*Math.cos(this.heading),
-        vx:this.vx,vz:this.vz,age:0,sample:0,wind:0,peak:0,id:this.probes.length+1});
-      this.radio('Probe 0'+this.probes.length+' away. Clear the circulation.',3,'deploy');
+        vx:this.vx,vz:this.vz,age:0,sample:0,wind:0,peak:0,id});
+      this.radio('Probe 0'+id+' away. Clear the circulation.',3,'deploy');
     }
     sample(){
       for(const p of this.probes){
@@ -113,37 +138,72 @@ const Intercept = (() => {
         }
         p.wind=Math.round(wind(this.s,p.x,p.z).wind);
         p.peak=Math.max(p.wind,p.peak);this.peak=Math.max(this.peak,p.peak);
-        if(p.wind<75)continue;
+        if(p.wind<this.threshold||p.sample>=120||this.station)continue;
         if(!p.sample&&!this.data)this.radio('Probe 0'+p.id+' in the wind field. Receiving.',2,'link');
         p.sample++;
-        if(p.sample>=120&&!this.data){
-          this.data=true;
-          this.radio('Data received. Get 245 m clear!',3,'received');
+        if(p.sample<120)continue;
+        this.samples++;
+        if(this.free){
+          this.radio('P0'+p.id+' logged '+p.peak+' mph. Sample '+this.samples+'.',3,'link');
+        }else if(this.tour){
+          if(this.stage==='probe'){
+            this.first=p;this.stage='relay';
+            this.radio('First sample in. Stop at the city relay to upload.',4,'link');
+          }else{
+            this.stage='home';
+            this.radio('Both readings in! Return to Red Barn.',4,'received');
+          }
+          this.updateGoal();
+        }else if(!this.data){
+          this.data=true;this.radio('Data received. Get 245 m clear!',3,'received');
         }
       }
+    }
+    visitRelay(){
+      if(!this.atStation||Math.abs(this.speed)>1.8){this.upload=0;return}
+      if(++this.upload<180)return;
+      // Archive the first reading. Only fresh probes can earn the second.
+      this.probes.length=0;this.cooldown=0;this.health=100;
+      this.stage='strong';this.updateGoal();
+      this.radio('Upload complete. Truck repaired. Sample 100+ mph.',4,'link');
     }
     // Forecasts supply a visual aid, never a hit test. Any position along
     // the live storm track works, even well away from a marked crossing.
     updateGoal(){
       const t=this.s.time;
-      this.goal=crossings.find(p=>p.t>t-1);
       this.pending=false;
+      if(this.station){
+        this.goal=this.stage==='relay'?relay:base;
+        return;
+      }
+      const extended=this.free||this.tour;
+      // Leave room for the driver to get clear of the relay. The next
+      // pass on Route 53 is a much better shot than turning into the core.
+      let goal=ChaseTrack.crossing(this.stage==='strong'?Math.max(50,t):t,extended);
+      if(extended){
+        while(goal&&goal.t<this.limit&&goal.t+1-t<length(goal.x-this.x,goal.z-this.z)/35)
+          goal=ChaseTrack.crossing(goal.t+2,true);
+      }
+      this.goal=goal&&goal.t<this.limit?goal:null;
       for(const p of this.probes){
-        for(let i=Math.floor(t*2);i<field.length;i++){
-          const f=field[i];
-          if(length(p.x-f.x,p.z-f.z)<(f.ef<3?37:53)+(f.ef%1)*(f.ef<3?16:24)){
+        if(p.sample>=120)continue;
+        const end=extended?Math.min(t+42,this.limit):90;
+        for(let i=Math.floor(t*2);i<=end*2;i++){
+          const f=extended?this.forecast(i/2):field[i];
+          const range=(f.ef<3?37:53)+(f.ef%1)*(f.ef<3?16:24);
+          if(length(p.x-f.x,p.z-f.z)<range*(this.stage==='strong'?.86:1)){
             this.pending=true;break;
           }
         }
         if(this.pending)break;
       }
-      if(this.goal&&this.goal.t<t+1&&this.lastGoal!==this.goal){
-        this.lastGoal=this.goal;
-        if(!this.pending&&!this.data)this.radio('Cell crossing now. Watch for debris.',2.5);
+      if(this.goal&&this.goal.t<t+1&&this.lastGoal!==this.goal.t){
+        this.lastGoal=this.goal.t;
+        if(!this.free&&!this.pending&&!this.data)this.radio('Cell crossing now. Watch for debris.',2.5);
       }
     }
     get distance(){return this.goal?length(this.goal.x-this.x,this.goal.z-this.z):Infinity}
-    get ready(){return this.distance<=36&&this.remaining>0&&!this.pending&&!this.data}
+    get ready(){return this.distance<=36&&this.navigating&&!this.station}
     hit(loss){
       if(this.contact>0)return;
       this.contact=.62;this.shock=1;this.health=Math.max(0,this.health-loss);
@@ -176,7 +236,11 @@ const Intercept = (() => {
           this.hit(p.type===1?32:11);break;
         }
       }
-      this.x=clamp(this.x,-1098,1098);this.z=clamp(this.z,-1098,1098);
+      if(Math.max(Math.abs(this.x),Math.abs(this.z))>1098){
+        this.x=clamp(this.x,-1098,1098);this.z=clamp(this.z,-1098,1098);
+        // Don't let cruise add miles to the odometer at the county line.
+        if(this.free||this.tour)this.side=this.speed=this.vx=this.vz=0;
+      }
     }
     steerTruck(input,road,grip,assist){
       // A short key / thumb tap is a trim adjustment. Sustained pressure
@@ -231,8 +295,8 @@ const Intercept = (() => {
       this.vx=sin*this.speed+cos*this.side;
       this.vz=-cos*this.speed+sin*this.side;
       this.x+=this.vx*dt;this.z+=this.vz*dt;
-      this.odometer+=Math.abs(this.speed)*dt;
       this.collide();
+      this.odometer+=Math.abs(this.speed)*dt;
       this.air=wind(this.s,this.x,this.z);
       this.health=Math.max(0,this.health-dt*Math.max(0,this.air.wind-90)*.58);
       this.roll=mix(this.roll,clamp(.005*(turn*this.speed-lateral),-.09,.09),.095);
@@ -242,8 +306,8 @@ const Intercept = (() => {
     tick(steer=0,pedal=0,brake=false,deploy=false,assist=true){
       if(this.result)return;
       const s=this.s,t=++this.ticks*dt;
-      const f=forecast(t);
-      this.cue=this.ticks===1?'wx':'';this.contact-=dt;this.cooldown-=dt;this.shock*=.932;
+      const f=this.forecast(t);
+      this.cue=this.ticks===1&&!this.free?'wx':'';this.contact-=dt;this.cooldown-=dt;this.shock*=.932;
       forceCell(s,f);
       const v=23.5+s.level*1.4;
       // Steering uses the same velocity response as the playable tornado.
@@ -254,17 +318,22 @@ const Intercept = (() => {
       if(deploy)this.drop();
       this.sample();
       if(this.ticks%6===0)this.updateGoal();
-      if(this.ticks%12===1)this.track.push([this.x,this.z]);
+      if(!this.free&&this.ticks%12===1)this.track.push([this.x,this.z]);
       this.dryTime=this.wiping?0:this.dryTime+dt;
       if(this.wiping||this.wiper%1>0){
         const next=this.wiper+dt*(.52+.0031*this.air.wind+.004*Math.abs(this.speed));
         this.wiper=this.wiping?next:Math.min(next,Math.ceil(this.wiper));
       }
-      if(this.health<=0)this.result='lost';
-      else if(this.data&&!this.clearance)this.result='clear';
-      else if(this.ticks>=90*60)this.result='timeout';
+      if(this.free){
+        if(this.health<=0)this.recover();
+        return;
+      }
+      if(this.health<=0){this.result='lost';return}
+      if(this.stage==='relay')this.visitRelay();
+      if((this.data||this.stage==='home'&&this.atStation)&&!this.clearance)this.result='clear';
+      else if(this.ticks>=this.limit*60)this.result='timeout';
     }
-    static forecast(time){return forecast(time)}
+    static forecast(time){return ChaseTrack.forecast(time)}
     static wind(s,x,z){return wind(s,x,z)}
   }
   return Mission;

@@ -135,4 +135,40 @@ function drawRig(put,car,quiet){
       put('box',p.x+.41*Math.sin(b),y+.22,p.z+.41*Math.cos(b),.093,.11,.64,orange,b,.21,0,0,null,9);
     }
   }
+  if(car.tour){
+    // Survey equipment stays on the east shoulder. The relay cabinet sits
+    // south of the crosswalk, with the delineators centred on the stop.
+    function station(at,z,stage){
+      const x=-31,dist=Math.hypot(car.x-x,car.z-z);
+      if(dist>220)return;
+      const active=car.stage===stage,tint=active?0x64ffda:0xffac32;
+      const beacon=active?1.12+(quiet?0:.16*Math.sin(s.time*3)):.53;
+      const panel=(u,y,v,w,b,d,c,g=0)=>put('box',x+u,y,z+v,w,b,d,c,0,0,0,g,null,9);
+      // Weatherproof cabinet, overhanging lid, and a road-facing radio.
+      panel(0,.12,0,1.76,.24,2.25,steel);
+      panel(0,.98,0,1.19,1.48,1.59,ivory);
+      panel(0,1.59,0,1.21,.19,1.61,orange);
+      panel(0,1.78,0,1.36,.13,1.77,black);
+      panel(-.61,1.13,0,.06,.5,1.19,black);
+      panel(-.65,1.18,0,.03,.15,.92,tint,.73);
+      if(dist<65)for(let i=0;i<4;i++)panel(-.61,.44+i*.09,0,.046,.045,.88,steel);
+      // Twin VHF elements and a slowly breathing centre beacon.
+      panel(0,3.28,0,.17,2.9,.17,steel);
+      panel(0,4.24,0,1.86,.13,.13,ivory);
+      for(const i of [-1,1]){
+        panel(.86*i,4.24,0,.068,1.7,.068,steel);
+        panel(.86*i,5.05,0,.09,.16,.09,orange);
+      }
+      panel(0,4.73,0,.47,.12,.47,black);
+      put('cyl',x,5,z,.42,.42,.42,tint,0,0,0,beacon,null,9);
+      // The outer reflectors meet the 32 m radius just beyond the asphalt.
+      for(const dz of [-31,-16,16,31]){
+        const post=(y,w,b,c,g=0)=>put('cyl',-32.75,y,at+dz,w,b,w,c,0,0,0,g,null,9);
+        post(.12,.46,.15,rubber);post(.68,.18,1.02,orange);
+        post(.81,.19,.18,ivory,.32);post(1.15,.2,.16,tint,.68);
+      }
+    }
+    station(-86,-73,'relay');
+    station(471,470,'home');
+  }
 }

@@ -4,7 +4,7 @@ const assert=require('node:assert/strict');
 const {readFileSync}=require('node:fs');
 const {join}=require('node:path');
 const {runInThisContext}=require('node:vm');
-const source=['world','sim','intercept','truck'].map(name=>
+const source=['world','sim','chase-track','intercept','truck'].map(name=>
   readFileSync(join(__dirname,'..','src',name+'.js'),'utf8')).join('\n');
 const {makeTown,StormSim,Intercept,truckView,drawRig}=runInThisContext(
   '(function(){'+source+';return {makeTown,StormSim,Intercept,truckView,drawRig};})()');

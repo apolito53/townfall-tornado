@@ -45,12 +45,17 @@
        <text x="283" y="144" text-anchor="middle" textLength="293" lengthAdjust="spacingAndGlyphs" font-family="Arial,sans-serif" font-weight="1000" font-size="39" letter-spacing="14" font-style="italic">TORNADO</text></g>
       </svg>
     </h1>
-    <div class="choose" aria-label="Game mode">
+    <div class="choose" role="group" aria-label="Game mode">
       <button id="challenge" aria-pressed="true">Outbreak</button>
       <button id="roam" aria-pressed="false">Free roam</button>
-      <button id="chaser" aria-pressed="false">Chaser</button>
+      <button id="chaser" aria-pressed="false" aria-controls="chaseModes">Chaser</button>
     </div>
-    <p id="modeInfo">Three minutes to reach EF5. Tear through town and chain hits for a higher score.</p>
+    <div id="chaseModes" role="group" aria-label="Chaser mode" hidden>
+      <button id="quick" aria-pressed="true"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="14" r="8"/><path d="M9 2h6m-3 0v4m6 2 2-2m-8 8 3-3"/></svg>Quick Chase</button>
+      <button id="tour" aria-pressed="false"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="5" cy="6" r="2.5"/><circle cx="19" cy="18" r="2.5"/><path d="M8 6h10a3 3 0 0 1 0 6H6a3 3 0 0 0 0 6h10"/></svg>Field Tour</button>
+      <button id="drive" aria-pressed="false"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 12C8 5 2 5 2 12s6 7 10 0 10-7 10 0-6 7-10 0Z"/></svg>Free Drive</button>
+    </div>
+    <p id="modeInfo" aria-live="polite">Three minutes to reach EF5. Tear through town and chain hits for a higher score.</p>
     <label id="spawn" hidden>Touchdown site
       <select id="site">
         <option>Red Barn</option><option>Downtown</option><option>Water Tower</option>
@@ -146,10 +151,18 @@
   <article id="panel">
     <small class="head"><svg><use href="#twist"/></svg><span id="eyebrow">Townfall Tornado</span></small>
     <h2 id="title">Storm paused</h2>
-    <div id="result" hidden><p id="outcome"></p><canvas id="path" width="880" height="324"></canvas><div class="stats" id="resultStats"></div></div>
+    <div id="result" hidden>
+      <p id="outcome"></p>
+      <canvas id="path" width="880" height="324"></canvas>
+      <div class="stats" id="resultStats"></div>
+      <button id="keepDriving" hidden><svg aria-hidden="true"><use href="#pickup"/></svg>Keep driving</button>
+    </div>
     <div id="prefs">
       <div class="stats" id="liveStats"></div>
-      <button id="photoStart" hidden><svg><use href="#video"/></svg>Photo mode</button>
+      <div class="pauseTools">
+        <button id="photoStart" hidden><svg aria-hidden="true"><use href="#video"/></svg>Photo mode</button>
+        <button id="recover" hidden><svg aria-hidden="true"><use href="#pickup"/></svg>Recover truck</button>
+      </div>
       <div class="binds" id="chaseBinds" hidden>
         <div><span>Accelerate</span><b>W or ↑</b></div>
         <div><span>Steer</span><b>A / D or ← / →</b></div>

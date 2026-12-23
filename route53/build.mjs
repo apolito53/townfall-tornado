@@ -5,7 +5,7 @@ import { resolve } from 'node:path';
 import { Script } from 'node:vm';
 const root=fileURLToPath(new URL('.',import.meta.url));
 const source = file=>readFileSync(resolve(root,file),'utf8');
-const modules=['wind','chaff','world','sim','radio','audio','sky','storm','radiance','surface','lighting','lens','optics','prairie','renderer','intercept','truck','coachwork','cabin','hands','cluster','dashboard','vehicle','cockpit','driver','game'];
+const modules=['wind','chaff','world','sim','radio','audio','sky','storm','radiance','surface','lighting','lens','optics','prairie','renderer','chase-track','intercept','truck','coachwork','cabin','hands','cluster','dashboard','vehicle','cockpit','driver','game'];
 const js=modules.map(file=>source('src/'+file+'.js')).join('\n');
 new Script("'use strict';\n"+js);
 if (/<\/script/i.test(js)) throw Error('Unexpected script tag');

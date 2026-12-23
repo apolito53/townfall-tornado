@@ -6,17 +6,29 @@ Steer a tornado from Red Barn into the heart of Prairie County. Roofs peel off, 
 
 From this directory, run `node build.mjs` with Node 18 or newer. Open `dist/index.html` in a WebGL 2 browser with hardware acceleration enabled. The HTML file contains the whole game. It works offline and needs no package install.
 
-## Chaser · Maple Grove
+## Chaser
 
-Select **Chaser** on the title screen or open the game with `#chaser` at the end of the URL. For a standalone copy that opens with Chaser selected, run `node build.mjs --chaser`. The normal build still opens on Outbreak.
+Select **Chaser** to drive the pickup. Choose a trip on the second row or append its link fragment to the game URL. The normal build opens on Outbreak. Run `node build.mjs --chaser` for a standalone copy that opens on Free Drive.
 
-Drive the orange pickup north from the fields on Route 53. You have three probes and 90 seconds. The clock waits for your first throttle or deployment input. For a first run, hold W or tap Cruise, pass the gas station and release a probe as the diamond turns green. Keep going to put distance between you and the storm. Hold Q or tap Track for a look back.
+| Trip | Link | What to do |
+| --- | --- | --- |
+| Free Drive | `#drive` | Explore or follow the storm for as long as you like. The clock counts up. |
+| Field Tour | `#tour` | Collect two readings, upload downtown and return to Red Barn within five minutes. |
+| Quick Chase | `#chaser` | Get one reading and escape with three probes and a 90-second limit. |
+
+**Free Drive** runs the weather even when you're parked. The storm follows a 10-minute, 20-second circuit through town and the farms. Damage stays until you restart. A wreck puts you back on Route 53. You can also pause and choose **Recover truck**. Both preserve the storm, distance and readings. The radar suggests optional probe locations. In Free Drive and Field Tour, a fourth drop replaces your oldest probe.
+
+**Field Tour** starts with two seconds of probe readings at 75 mph or more. Drive to the city relay on Route 53, stop within 32 m and stay parked for three seconds. Uploading repairs the truck and restocks the rack. Plant a fresh probe in the path of winds of at least 100 mph for two seconds. You can head south while it transmits. Return within 32 m of the Red Barn marker with both readings and at least 245 m between you and the storm. Missed a crossing? Follow the next diamond or set up anywhere along the forecast track.
+
+**Quick Chase** starts on the same road. Hold W or tap Cruise, pass the gas station and release a probe as the diamond turns green. Keep going north until you're 245 m clear with two seconds of readings at 75 mph or more. Hold Q or tap Track for a look back.
+
+Both timed trips wait for your first throttle or deployment input. Each saves its own best successful gust. At the report, choose **Keep driving** to continue in Free Drive in the same county, including after a wreck or timeout. Timed trips support replays. Free Drive skips recording to keep memory use bounded.
 
 Tap to make small corrections, hold to turn. **Road assist** gently brings the pickup parallel to the road after a small correction. You control the lane, and wind can still push you across it. Select **Manual** under Controls & settings to disable this help. The **Space bar** setting restores the original probe shortcut if you prefer. Both settings are saved locally.
 
 On phones, steer with your left thumb. Slide between arrows or pedals without lifting. Keep your right thumb on Gas and slide up onto Probe to release one while accelerating. Alternatively, tap **Cruise** to keep the throttle open and use your right thumb for probes or the camera. Tap Cruise again, brake or pause to cancel it. Hold the brake through the brief stop to reverse. Hold the circled P to stop without reversing.
 
-A probe slides with the truck’s momentum and takes 0.65 seconds to anchor. A single probe needs a total of two seconds at 75 mph or higher. Get the truck at least 245 metres from the funnel with that data and some health left to finish. Your best wind reading on a successful run is saved separately. A late arrival can put the truck directly in the core. Watch your crosswind, avoid flying debris and use a later crossing if needed.
+A probe slides with the truck’s momentum and takes 0.65 seconds to anchor. The two seconds of readings must come from the same probe. Watch your crosswind and avoid flying debris.
 
 | Action | Keyboard and mouse | Touch |
 | --- | --- | --- |
@@ -36,7 +48,7 @@ In the cab, exterior or Track view, drag in any direction to look around. Releas
 
 The radar faces north. White marks the pickup. Amber marks a forecast crossing. The dashed track projects the storm’s motion. REF draws a simulated echo around the funnel. VEL measures the local wind along each pixel’s line of sight, with green approaching and red receding. The radar uses the game’s wind field. The radio and sensor displays are fictional.
 
-This first mission uses a repeatable track through the existing county. The northbound lane is reserved for the pickup. Oncoming and cross traffic continue through the intersection. Grass reduces grip. The truck has arcade handling and simplified collision volumes. The post-run map shows the truck in teal and the storm in orange. Watch replay to change view or lighting during the same intercept.
+The northbound lane is reserved for the pickup. Oncoming and cross traffic continue through the intersection. Grass reduces grip. The truck has arcade handling and simplified collision volumes. The post-run map shows the truck in teal and the storm in orange. Watch replay to change view or lighting during the same intercept.
 
 ## Compare graphics
 
@@ -102,6 +114,8 @@ node build.mjs
 
 - `node tools/test-cab.cjs` checks the mesh data, camera clearance, suspension transform and the steering grips from lock to lock.
 - `node tools/test-chaser.cjs` checks the drive, 75 mph threshold, separation, missed drops, timer, vehicle damage, steering, brake, reverse and deterministic replay. The in-browser checks also cover the camera, radar, wipers, single-release input and return to Outbreak.
+- `node tools/test-tour.cjs` drives all four legs with keyboard inputs, checks both wind thresholds, interrupts an upload and verifies the replay.
+- `node tools/test-drive.cjs` runs more than a full circuit, cycles the rack, checks recovery and continues after timeout and truck loss.
 - After building, `node tools/check-touch.cjs` uses Playwright and Chromium to check mobile target sizes, simultaneous contacts, sliding, cancellation, Cruise and a full touch intercept with replay. Set `CHROMIUM_PATH` to use a local Chromium executable.
 
 - `node tools/test-sim.cjs` checks an isolated vehicle strike against a wind-only control, progression timing on a fixed route, peak debris load, reset and transforms.

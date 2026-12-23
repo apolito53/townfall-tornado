@@ -28,6 +28,13 @@ h1{margin:0 0 clamp(22px,5vh,62px);filter:drop-shadow(0px 5px 12px #10141d77)}
 #editLevel button:before,#startLevel button:before{display:none}
 #editLevel button[aria-pressed=true],#startLevel button[aria-pressed=true]{background:var(--amber);color:#171e23}
 #startLevel{margin:-6px 0 17px;background:#0d171f82}
+#chaseModes{display:flex;gap:6px;margin-top:8px;container-type:inline-size}
+#chaseModes button{flex:1;padding:0 2px;gap:6px;background:#0a1622e6;font-size:12px}
+#chaseModes svg{display:none;width:17px;height:17px}
+@container(min-width:338px){#chaseModes svg{display:block}}
+@container(min-width:372px){#chaseModes button{font-size:13px}}
+@media(hover:hover){#chaseModes button:hover{background:#344858}}
+#chaseModes button[aria-pressed=true]{background:#1e2d38;color:var(--amber);border-color:currentColor;box-shadow:inset 0 -2px currentColor}
 #modeInfo{font-size:clamp(14px,1.06vw,17px);line-height:1.52;color:#f4f3eb;text-shadow:0 2px 4px #000a;margin:15px 0 21px;max-width:36ch}
 .main{width:100%;background:var(--amber);color:#13191d;border:none;min-height:58px;font-size:17px;font-weight:900;text-transform:uppercase;letter-spacing:1px;padding:0 21px}
 .main svg:first-child{width:29px;height:29px}
@@ -135,6 +142,7 @@ select{padding:4px 9px}
   .foot span{font-size:10px}
 }
 @media(max-width:640px) and (orientation:landscape){
+  .driving #home{width:max(45vw,262px)}
   #objective{left:calc(var(--left) + 155px);transform:none}
   #task{display:none}
   .main{font-size:14px;padding:0 11px}#guide svg{display:none}
@@ -144,6 +152,10 @@ select{padding:4px 9px}
 }
 @media (orientation:portrait) and (max-height:540px){
   #home{width:auto;transform:none;top:calc(var(--top) + 45px)}
+}
+@media (orientation:portrait) and (max-height:385px){
+  .driving #home h1{width:40%;margin-bottom:6px}
+  .driving #modeInfo{line-height:1.25}
 }
 #spawn{display:flex;justify-content:space-between;align-items:center;margin:12px 0 16px;font-size:14px;font-weight:700;gap:8px}
 #site{width:54%;min-height:35px;cursor:pointer}
@@ -167,7 +179,15 @@ body.night .main:hover{background:#bcf0ff}
 @media(max-width:363px){#menu[hidden]~#controls #full{display:none}}
 @media(max-width:720px) and (orientation:landscape){#menu[hidden]~#controls #full{display:none}}
 
-#photoStart{width:100%;margin:5px 0 9px;background:#263947}
+.pauseTools{display:flex;gap:8px}
+.pauseTools button{flex:1;padding:0 5px;gap:7px;margin:5px 0 9px}
+#keepDriving{width:100%;min-height:48px}
+.pauseTools button,#keepDriving{background:#263947}
+@media(hover:hover){.pauseTools button:hover,#keepDriving:hover{background:#344858}}
+@media(max-width:365px){
+  .pauseTools button{font-size:12px;gap:4px}
+  .driving .stats b{font-size:16px}
+}
 #photoTop,#photoBar{position:fixed;display:flex;align-items:center;gap:16px}
 #photoTop{top:var(--top);left:var(--left);right:var(--right);justify-content:space-between}
 #photoTop small{padding:10px 15px;border-radius:5px;background:var(--pane);letter-spacing:1px}

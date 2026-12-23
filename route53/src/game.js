@@ -29,7 +29,19 @@ function townfall(){
   };
   const drawText=(id,v)=>{if($(id).textContent!==String(v))$(id).textContent=v};
   const keys=new Set(), pulses=new Float32Array(16);
-  let s, state='init', mode=location.hash==='#chaser'||document.body.hasAttribute('data-chaser')?'chaser':'challenge', selected=0, muted=stash('mute')==='true', menuTime=4;
+  const trips={
+    quick:{start:'Start chase',info:'Drop a probe in the storm’s path. Record two seconds at 75+ mph and get 245 m clear.',
+      tips:'Drop at the green diamond, record 75+ mph for two seconds and get 245 m clear.'},
+    tour:{start:'Start tour',info:'Plant a probe, upload downtown, catch stronger winds and get back to Red Barn in five minutes.',
+      tips:'Record 75+ mph for two seconds. Stop at the city relay for three seconds to upload and repair. Use a fresh probe for two seconds at 100+ mph. Return to Red Barn at least 245 m clear of the storm.'},
+    drive:{start:'Free drive',info:'Explore the county or chase the storm. No time limit. Reuse probes and recover your truck anytime.',
+      tips:'The amber diamond on radar marks an optional crossing. Log two seconds at 75+ mph for a sample. A wreck puts you back on Route 53. Use Recover truck if you get stuck.'}
+  };
+  const entry=location.hash.slice(1);
+  const tripLinks=new Map([['#chaser','quick'],['#tour','tour'],['#drive','drive']]);
+  const chaserStart=tripLinks.get(location.hash)||(document.body.hasAttribute('data-chaser')?'drive':null);
+  let trip=chaserStart||'quick';
+  let s, state='init', mode=chaserStart?'chaser':'challenge', selected=0, muted=stash('mute')==='true', menuTime=4;
   let yaw=0,zoom=1,pitch=28, chase=false,eye=null,camTime=0,shot=0, hide=false;
   let quality=coarse?.52:.85,scale=coarse?.78:1, average=.016,frameTime=0, lastFrame=0,acc=0;
   let flash=0,nextFlash=7,strike=-10,shudder=0, timer=0, lastToast=0, toastP=0;
@@ -62,13 +74,18 @@ function townfall(){
     document.body.classList.toggle('driving',driving);
     $('chaseBinds').hidden=!driving;$('stormBinds').hidden=driving;
     $('drivePrefs').hidden=!driving;
-    $('play').querySelector('span').textContent=driving?'Start chase':'Touch down';
+    $('chaseModes').hidden=!driving;
+    for(const id of Object.keys(trips))$(id).setAttribute('aria-pressed',trip===id);
+    $('play').querySelector('span').textContent=driving?trips[trip].start:'Touch down';
     $('play').querySelector('use').setAttribute('href',driving?'#pickup':'#twist');
-    drawText('modeInfo',driving?'Drive north on Route 53. Drop a probe in the tornado’s path, record two seconds at 75+ mph and escape.':originalMode);
+    drawText('modeInfo',driving?trips[trip].info:originalMode);
     for(const id of ['challenge','roam','chaser'])$(id).setAttribute('aria-pressed',m===id);
     $('startLevel').hidden=$('spawn').hidden=!free;
     $('modeInfo').hidden=free;
-    drawText('best',driving?(Number(stash('probe'))?'BEST '+stash('probe')+' MPH':'01:30  /  3 PROBES'):free?'UNLIMITED':Number(stash('best'))?'BEST '+shortMoney(stash('best')):Number(stash('assist'))?'AUTO '+shortMoney(stash('assist')):'03:00  /  EF0');
+    const scoreKey=trip==='tour'?'tour':'probe';
+    const chaseBest=trip==='drive'?'UNLIMITED':Number(stash(scoreKey))?'BEST '+stash(scoreKey)+' MPH':
+      trip==='tour'?'05:00  /  4 LEGS':'01:30  /  3 PROBES';
+    drawText('best',driving?chaseBest:free?'UNLIMITED':Number(stash('best'))?'BEST '+shortMoney(stash('best')):Number(stash('assist'))?'AUTO '+shortMoney(stash('assist')):'03:00  /  EF0');
     syncLevels();
   }
   function sound(){
@@ -78,8 +95,7 @@ function townfall(){
   }
   // A shared link can open at a specific hour without changing the
   // recipient's saved preference. User-initiated switches are remembered.
-  const hour=location.hash.slice(1);
-  let night=hour==='night'||(hour!=='sunset'&&stash('night')==='true');
+  let night=entry==='night'||(entry!=='sunset'&&stash('night')==='true');
   let exposure=Number(night);
   function setNight(active,save=true){
     night=active;
@@ -99,6 +115,8 @@ function townfall(){
   $('lighting').onchange=()=>setNight($('lighting').value==='1');
   addEventListener('hashchange',()=>{
     if(['#night','#sunset'].includes(location.hash))setNight(location.hash==='#night',false);
+    const choice=tripLinks.get(location.hash);
+    if(state==='menu'&&choice){trip=choice;setMode('chaser')}
   });
   function screen(name){
     state=name;
@@ -139,7 +157,7 @@ function townfall(){
     if(!replay)record=[];
     else chase=mode!=='chaser';
     if(mode==='chaser'){
-      rig=new Intercept(s,town);
+      rig=new Intercept(s,town,trip);
       outside=replay;
       syncTruck();
     }
@@ -175,12 +193,14 @@ function townfall(){
   }
   function stats(id){
     if(rig){
-      const list=[[rig.peak+' mph','Peak gust'],[Math.ceil(rig.health)+'%','Truck'],[rig.probes.length+' / 3','Probes']];
+      const list=[[rig.peak+' mph','Peak gust'],[Math.ceil(rig.health)+'%','Truck'],
+        rig.free?[rig.samples,'Samples']:rig.tour?[rig.samples+' / 2','Samples']:[rig.probes.length+' / 3','Probes']];
       $(id).innerHTML=list.map(([v,k])=>'<div><b>'+v+'</b><small>'+k+'</small></div>').join('');
       return;
     }
     $(id).innerHTML=[[s.stats.buildings,'Buildings'],[s.stats.cars,'Cars'],[s.stats.vehicleHits,'Car hits']].map(([v,k])=>'<div><b>'+v+'</b><small>'+k+'</small></div>').join('');
   }
+  const tripClock=()=>fmtTime(rig.free?s.time:Math.max(0,rig.limit-Math.floor(s.time)));
   function pause(){
     if(state==='paused'){resume();return}
     if(state!=='playing'&&state!=='menu')return;
@@ -188,15 +208,17 @@ function townfall(){
     const menu=state==='menu';
     $('result').hidden=true;$('prefs').hidden=false;
     $('photoStart').hidden=menu;
+    $('recover').hidden=!rig?.free;
     $('liveStats').hidden=menu;if(!menu)stats('liveStats');
     $('restart').hidden=menu;$('exit').hidden=menu;
     $('editLevel').hidden=menu||mode!=='roam';
     const driving=mode==='chaser';
     drawText('title',driving?(menu?'Chaser controls':'Chase paused'):menu?'Storm controls':'Storm paused');
     drawText('tips',driving?(coarse?'Steer with the arrows. Hold Gas or tap Cruise to accelerate. Brake cancels Cruise. Hold Brake to reverse or (P) to stop. Tap Probe or slide up from Gas to drop one. Tap Track to watch the storm. Drag the scenery down to look up. Tap the radar to switch views. ':'Tap to correct your heading, hold to turn. Hold Q to watch the storm. Drag to look around. Drag up to see the sky. ')+
-      'Road assist straightens small corrections on pavement. Drop at the green diamond, record 75+ mph for two seconds and get 245 m clear.':stormTips);
+      'Road assist straightens small corrections on pavement. '+trips[trip].tips+
+      (trip==='quick'?'':' A fourth drop replaces the oldest probe.'):stormTips);
     drawText('eyebrow',menu?'Prairie County':(playback?'Replay':mode==='roam'?'Free roam':'Outbreak')+' / '+money(s.score));
-    if(driving)drawText('eyebrow',menu?'Prairie County':(playback?'Replay':'Unit 53')+' / '+fmtTime(Math.max(0,90-Math.floor(s.time))));
+    if(driving)drawText('eyebrow',menu?'Prairie County':(playback?'Replay':rig.free?'Free drive':rig.tour?'Field tour':'Unit 53')+' / '+tripClock());
     drawText('resume',menu?'Back':playback?'Resume replay':'Resume');
     drawText('restart',playback?'Restart replay':'Restart');
     drawText('exit','Main menu');
@@ -206,16 +228,32 @@ function townfall(){
     if(state==='result'){play();return}
     if(state==='paused'){screen(pausedFrom);if(state==='playing')hud()}
   }
+  function chaseReport(){
+    if(rig.result==='lost')return ['Truck disabled','The pickup took too much damage. Drop early, then move away from the core.'];
+    if(rig.tour){
+      if(rig.result==='clear')return ['Back at Red Barn','Your probes clocked '+rig.first.peak+' and '+rig.winner.peak+' mph. You made it home in '+s.time.toFixed(1)+' seconds.'];
+      const missed={
+        probe:'Drop a probe ahead of the storm for two seconds at 75+ mph.',
+        relay:'First reading in. Stop at the city relay for three seconds to upload.',
+        strong:'Upload complete. Drop a fresh probe for two seconds at 100+ mph.',
+        home:'Both samples in. Return to Red Barn with 245 m between you and the storm.'
+      };
+      return ['Tour timed out',missed[rig.stage]];
+    }
+    if(rig.result==='clear')return ['Intercept complete','Probe 0'+rig.winner.id+' transmitted '+rig.winner.peak+' mph. You cleared the storm in '+s.time.toFixed(1)+' seconds.'];
+    if(rig.data)return ['Caught inside','You captured the wind. Get at least 245 m away before the clock runs out.'];
+    return ['Signal lost','Drop a probe near a marked crossing before the funnel arrives. It needs two seconds at 75 mph or higher.'];
+  }
   function finish(){
+    $('keepDriving').hidden=!rig;
     if(rig){
-      const clear=rig.result==='clear',pb=clear&&!playback&&rig.peak>Number(stash('probe')||0);
-      if(pb)stash('probe',rig.peak);
+      const clear=rig.result==='clear',key=rig.tour?'tour':'probe';
+      const pb=clear&&!playback&&rig.peak>Number(stash(key)||0);
+      if(pb)stash(key,rig.peak);
       hide=false;
-      drawText('eyebrow',playback?'Chaser / replay':pb?'Chaser / new peak':'Chaser / field report');
-      drawText('title',clear?'Intercept complete':rig.result==='lost'?'Truck disabled':rig.data?'Caught inside':'Signal lost');
-      drawText('outcome',clear?'Probe 0'+rig.winner.id+' transmitted '+rig.winner.peak+' mph. You cleared the storm in '+s.time.toFixed(1)+' seconds.':
-        rig.result==='lost'?'The pickup took too much damage. Drop early, then keep moving away from the core.':
-        rig.data?'You captured the wind. Get at least 245 m away before the clock runs out.':'Drop a probe near a marked crossing before the funnel arrives. It needs two seconds at 75 mph or higher.');
+      drawText('eyebrow',(rig.tour?'Field tour':'Chaser')+' / '+(playback?'replay':pb?'new peak':'field report'));
+      const [title,outcome]=chaseReport();
+      drawText('title',title);drawText('outcome',outcome);
       $('result').hidden=false;$('prefs').hidden=true;
       $('restart').hidden=false;$('exit').hidden=false;
       drawText('resume','Chase again');drawText('restart','Watch replay');drawText('exit','Main menu');
@@ -474,6 +512,16 @@ function townfall(){
   display.addEventListener('webglcontextrestored',()=>location.reload());
   bind('challenge',()=>setMode('challenge'));bind('roam',()=>setMode('roam'));
   bind('chaser',()=>setMode('chaser'));
+  for(const id of Object.keys(trips))bind(id,()=>{trip=id;setMode('chaser')});
+  bind('recover',()=>{
+    if(state!=='paused'||!rig?.free)return;
+    rig.recover();resume();
+  });
+  bind('keepDriving',()=>{
+    if(state!=='result'||!rig)return;
+    trip='drive';playback=false;record=[];trace.length=0;
+    rig.keepDriving();watch=false;syncTruck();screen('playing');hud();
+  });
   bind('cabView',toggleCamera);
   bind('trackCell',()=>{watch=!watch;syncTruck()});
   bind('radarMode',()=>{velocity=!velocity;syncTruck()});
@@ -534,9 +582,11 @@ function townfall(){
       // Let the player read the dashboard before spending intercept time.
       // An idle lead-in is not recorded and cannot change a replay.
       const input=playback?record[runTick]:driver.read(until);
-      if(!playback&&!runTick&&(!input[1]||input[2])&&!input[3])return;
-      if(!playback)record.push(input);
+      if(!playback&&!rig.free&&!runTick&&(!input[1]||input[2])&&!input[3])return;
+      if(!playback&&!rig.free)record.push(input);
+      const recoveries=rig.recoveries;
       rig.tick(...input);
+      if(rig.recoveries!==recoveries)release();
       if(!muted&&rig.cue)audio.event({type:rig.cue,x:rig.x,z:rig.z,power:.72});
     }else{
       const k=(a,b)=>Number(keys.has(a)||keys.has(b));
@@ -577,7 +627,7 @@ function townfall(){
     for(let p=3;p<16;p+=4)pulses[p]=Math.max(0,pulses[p]-.049);
     shudder*=.89;
     renderer.track(s.x,s.z,s.radius,.34);
-    if(runTick%18===0){
+    if(!rig?.free&&runTick%18===0){
       if(trace.length>=2048)trace.splice(0,256);
       trace.push([s.x,s.z,s.radius]);
     }
@@ -717,7 +767,8 @@ function townfall(){
       g.shadowBlur=0;
       if(rig){
         g.strokeStyle='#6af4db';g.lineWidth=5;g.beginPath();rig.track.forEach(([x,z])=>g.lineTo(X(x),Y(z)));g.stroke();
-        for(const p of rig.probes){
+        const probes=rig.tour&&rig.first&&!rig.probes.includes(rig.first)?[rig.first,...rig.probes]:rig.probes;
+        for(const p of probes){
           g.beginPath();g.arc(X(p.x),Y(p.z),8,0,TAU);g.fillStyle=p.sample>=120?'#afffde':'#ffc366';g.fill();
           g.strokeStyle='#10242a';g.lineWidth=3;g.stroke();
         }
@@ -739,23 +790,50 @@ function townfall(){
     $('touchDrive').hidden=!coarse||playback;
     $('brakeHelp').hidden=$('driveHelp').hidden=playback;
   }
+  const leg={probe:1,relay:2,strong:3,home:4};
   function chaseHud(){
-    const p=rig.winner||rig.strongest,ready=rig.ready,goal=rig.goal,locked=rig.data;
-    const transmit=locked||rig.pending||!rig.remaining||!goal;
-    const remain=Math.max(0,Math.ceil(90-s.time));
-    drawText('countdown',fmtTime(remain));
-    drawText('unit',(playback?'REPLAY':'UNIT 53')+'  /  EF'+s.level);
+    const {free,tour,stage,pending,ready,waypoint:goal}=rig;
+    const p=rig.winner||rig.strongest;
+    const distance=goal?Math.hypot(goal.x-rig.x,goal.z-rig.z):Infinity;
+    const name=goal?goal.name+' · '+Math.round(distance)+' m':'';
+    const eta=goal?.t?Math.max(0,Math.ceil(goal.t-s.time)):0;
     const signal=p?'P0'+p.id+'   '+p.wind+' mph  ·  Peak '+rig.peak:'';
-    const progress=p?Math.min(1,p.sample/120):0;
     const escape=rig.clearance?'Get clear · '+rig.clearance+' m':'Truck clear';
-    const eta=goal?Math.max(0,Math.ceil(goal.t-s.time)):0;
-    drawText('target',locked?escape:ready?'Drop probe now':transmit?
-      (progress?'Receiving · '+Math.round(progress*100)+'%':rig.pending?escape:'Awaiting signal'):
-      goal.name+' · '+Math.round(rig.distance)+' m');
-    drawText('directive',transmit?signal||'Drop in the storm path':ready?'Release at the diamond':
-      (rig.offroad?'Off road':'Crossing in '+eta+' s')+'  /  '+rig.remaining+(rig.remaining===1?' probe':' probes'));
-    $('uplink').style.transform='scaleX('+(transmit?progress:1-Math.min(1,rig.distance/395))+')';
-    $('dispatch').classList.toggle('link',transmit);
+    const unit=playback?'REPLAY':free?'FREE':tour?'TOUR '+leg[stage]+'/4':'UNIT 53';
+    drawText('countdown',tripClock());
+    drawText('unit',unit+'  /  EF'+s.level);
+    let target=name,info='',progress=1-Math.min(1,distance/395),linked=false;
+    if(free){
+      // No compulsory objective or marker across the windshield.
+      target='Funnel · '+Math.round(rig.air.d)+' m';
+      info=(rig.odometer/1000).toFixed(1)+' km  /  '+(rig.drops?'Peak '+rig.peak+' mph':'Free drive');
+      progress=Math.min(1,rig.air.wind/200);
+      linked=rig.air.wind<85;
+    }else if(stage==='relay'){
+      target=rig.atStation?(rig.upload?'Uploading · '+Math.floor(rig.upload/1.8)+'%':'Stop at relay'):name;
+      info=rig.upload?'Stay parked':rig.atStation?(coarse?'Hold (P) for 3 s':'Hold handbrake for 3 s'):'Stop here for 3 s';
+      if(rig.atStation){linked=true;progress=rig.upload/180}
+    }else if(stage==='home'){
+      info=rig.clearance?escape:'Return with both samples';
+    }else if(tour&&pending){
+      info=p?.sample?'Receiving · '+Math.floor(100*p.sample/120)+'%':
+        stage==='probe'?'Head to the relay':'Head back to base';
+      linked=true;progress=(p?.sample||0)/120;
+    }else if(tour){
+      target=ready?'Drop probe now':name||'Find the storm track';
+      info=rig.threshold+'+ mph · 2 s'+(eta?'  /  ETA '+eta+' s':'');
+    }else if(!goal){
+      linked=true;progress=(p?.sample||0)/120;
+      target=rig.data?escape:progress?'Receiving · '+Math.round(progress*100)+'%':pending?escape:'Awaiting signal';
+      info=signal||'Drop in the storm path';
+    }else{
+      if(ready)target='Drop probe now';
+      info=ready?'Release at the diamond':(rig.offroad?'Off road':'Crossing in '+eta+' s')+
+        '  /  '+rig.remaining+(rig.remaining===1?' probe':' probes');
+    }
+    drawText('target',target);drawText('directive',info);
+    $('uplink').style.transform='scaleX('+progress+')';
+    $('dispatch').classList.toggle('link',linked);
     $('dispatch').classList.toggle('urgent',ready||rig.air.wind>85);
     if(coarse){
       drawText('speedRead',rig.speedMph+(rig.speed<-.15?' REV':' MPH'));
@@ -763,33 +841,35 @@ function townfall(){
       drawText('windRead','Wind '+Math.round(rig.air.wind));
       drawText('brakeLabel',rig.speed<-.15?'Rev':'Brake');
     }
-    const message=!runTick&&!playback?(coarse?'Hold Gas or tap Cruise.':'Hold W or ↑ to start the chase.'):
+    const message=!playback&&(!runTick||free&&s.time<4&&rig.odometer<.5&&!rig.drops)?(coarse?'Hold Gas or tap Cruise.':'Hold W or ↑ to drive.'):
       ready&&!playback?(coarse?'Tap Probe or slide up from Gas.':'Press '+$('drop').querySelector('kbd').textContent+' to deploy a probe.'):
       s.time<rig.callTime?rig.call:rig.air.wind>=83?'Destructive winds. Leave the core!':
       Math.max(Math.abs(rig.x),Math.abs(rig.z))>1080?'County line. Turn back.':
+      stage==='relay'&&!rig.atStation&&distance<105?'Brake now. Stop inside the relay zone.':
       Math.abs(rig.cross)>36?'Crosswind '+(rig.cross<0?'← ':'→ ')+Math.round(Math.abs(rig.cross))+' mph':
-      rig.pending&&!locked?(coarse?'Tap Track to watch the crossing.':'Hold Q to watch the crossing.'):'';
+      !tour&&pending&&!rig.data?(coarse?'Tap Track to watch the crossing.':'Hold Q to watch the crossing.'):'';
     $('transmission').hidden=!message;drawText('message',message);
     const drop=$('drop');
-    drop.disabled=!rig.remaining;
+    drop.disabled=!rig.canDrop;
     drop.classList.toggle('now',ready);
-    drop.querySelector('span').textContent=ready?'Drop now':rig.remaining?'Probe ×'+rig.remaining:'Empty';
+    drop.querySelector('span').textContent=ready?'Drop now':rig.station?'Logged':rig.remaining?'Probe ×'+rig.remaining:rig.canDrop?'Redeploy':'Empty';
     if(!coarse){
       const looking=!!(orbit?.yaw||orbit?.tilt);
       $('driveKeys').hidden=looking;
       $('radarMode').hidden=inCab()&&looking;
     }
     const marker=$('waypoint');
-    marker.hidden=transmit||watch||!!(orbit?.yaw||orbit?.tilt);
+    marker.hidden=!goal||free&&!ready||watch||!!(orbit?.yaw||orbit?.tilt);
     if(!marker.hidden){
       const a=Math.atan2(goal.x-rig.x,rig.z-goal.z)-rig.heading;
       const d=Math.atan2(Math.sin(a),Math.cos(a));
       const tan=Math.tan((inCab()?(innerWidth/innerHeight<.85?82:68):innerWidth/innerHeight<.85?78:59)*Math.PI/360);
       const offset=Math.tan(clamp(d,-1.52,1.52))*.5*innerHeight/innerWidth/tan;
-      marker.style.left=clamp(50+offset*100,12,88)+'%';
+      marker.style.left=(rig.atStation?50:clamp(50+offset*100,12,88))+'%';
       marker.style.top=(inCab()?47:46)+'%';
       marker.classList.toggle('ready',ready);
-      marker.querySelector('b').textContent=ready?'DROP':(Math.abs(offset)>.4?(d<0?'← LEFT ':'RIGHT → '):'')+Math.round(rig.distance)+' m';
+      marker.querySelector('b').textContent=ready?'DROP':rig.atStation?(stage==='relay'?'STOP':'BASE'):
+        (Math.abs(d)>2.45?'U-TURN ':Math.abs(offset)>.4?(d<0?'← LEFT ':'RIGHT → '):'')+Math.round(distance)+' m';
     }
   }
   function hud(){
