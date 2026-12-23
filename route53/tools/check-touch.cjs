@@ -7,6 +7,12 @@ const {join}=require('node:path');
 const {chromium}=require('playwright');
 const hook=()=>{
   muted=true;setMode('chaser');
+  // Measure the actual view direction, including the truck / tracking
+  // camera transform, without inspecting the sign of the input variable.
+  window.bearing=()=>{
+    const {eye,aim}=camera();
+    return Math.atan2(aim[0]-eye[0],eye[2]-aim[2]);
+  };
   window.advance=n=>{
     if(state==='paused'&&pausedFrom==='playing'&&n===-1)resume();
     for(let i=0;i<n&&state==='playing';i++)step();
@@ -57,6 +63,30 @@ async function test(browser){
   const move=(...ids)=>touch('touchMove',...ids);
   const up=()=>touch('touchEnd');
   const upSecond=id=>control.send('Input.dispatchTouchEvent',{type:'touchEnd',touchPoints:[{...positions[id],id:2}]});
+  // Use both input devices on the same touch-capable page.
+  const bearing=()=>page.evaluate(()=>window.bearing());
+  Object.assign(positions,{center:{x:195,y:400},east:{x:275,y:400},west:{x:115,y:400}});
+  for(const view of ['cab','exterior','track']){
+    if(view==='exterior')await tap('cabView');
+    if(view==='track')await tap('trackCell');
+    const start=await bearing();
+    await down('center');await move('east');
+    assert.ok(await bearing()<start,view+' right swipe pulls the scenery right');
+    await move('west');
+    assert.ok(await bearing()>start,view+' left swipe pulls the scenery left');
+    await touch('touchCancel');
+    assert.equal(await bearing(),start,view+' touch cancellation restores the view');
+    await page.mouse.move(195,400);await page.mouse.down();
+    await page.mouse.move(275,400);
+    assert.ok(await bearing()>start,view+' mouse right looks right');
+    await page.mouse.move(115,400);
+    assert.ok(await bearing()<start,view+' mouse left looks left');
+    await page.mouse.up();
+    assert.equal(await bearing(),start,view+' mouse release restores the view');
+  }
+  await tap('cabView');
+  assert.equal((await advance()).runTick,0);
+  console.log('PASS  Independent mouse and finger directions in cab, exterior and storm tracking');
   await down('gasPedal');
   assert.ok((await advance(210)).speed>10);
   await down('gasPedal','turnLeft');
@@ -80,6 +110,11 @@ async function test(browser){
   assert.ok((await advance()).brake);
   await up();
   await down('gasPedal');
+  const ahead=await bearing();
+  await down('gasPedal','center');await move('gasPedal','east');
+  assert.ok(await bearing()<ahead,'Free look while holding Gas');
+  await upSecond('east');
+  assert.ok((await bearing())===ahead&&(await advance()).pedal===1,'Releasing the camera keeps Gas held');
   await down('gasPedal','trackCell');await upSecond('trackCell');
   const track=await advance();
   assert.ok(track.watch&&track.pedal===1,'Track while holding Gas '+JSON.stringify(track));

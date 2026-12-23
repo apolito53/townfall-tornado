@@ -18,7 +18,7 @@ On phones, steer with your left thumb. Slide between arrows or pedals without li
 
 A probe slides with the truck’s momentum and takes 0.65 seconds to anchor. A single probe needs a total of two seconds at 75 mph or higher. Get the truck at least 245 metres from the funnel with that data and some health left to finish. Your best wind reading on a successful run is saved separately. A late arrival can put the truck directly in the core. Watch your crosswind, avoid flying debris and use a later crossing if needed.
 
-| Action | Keyboard | Touch |
+| Action | Keyboard and mouse | Touch |
 | --- | --- | --- |
 | Accelerate | W or ↑ | Hold Gas or tap Cruise |
 | Brake, hold to reverse | S or ↓ | Brake |
@@ -27,7 +27,7 @@ A probe slides with the truck’s momentum and takes 0.65 seconds to anchor. A s
 | Release one probe | E | Tap Probe or slide up from Gas |
 | Cab or exterior | C | Exterior / Cab |
 | Look toward the storm | Hold Q or toggle Track | Track |
-| Look around | Drag the scenery | Drag the scenery |
+| Look around | Drag right to look right | Swipe right to pull the scenery right |
 | Radar mode | R | Tap the radar |
 | Park or resume wipers | X | Automatic wipers |
 | Night / pause | N / Esc | Top controls |

@@ -354,7 +354,11 @@ function townfall(){
       orbit.x=e.clientX;orbit.y=e.clientY;viewDirty=true;return;
     }
     if(rig&&orbit?.id===e.pointerId){
-      lookAround-=.006*(e.clientX-orbit.x);orbit.x=e.clientX;return;
+      // Mouse turns the camera. A finger drags the scenery beneath it.
+      // Use the active pointer, since a touchscreen can also have a mouse.
+      const dx=e.clientX-orbit.x;
+      lookAround+=(e.pointerType==='touch'?-dx:dx)*.006;
+      orbit.x=e.clientX;return;
     }
     if(joystick?.id===e.pointerId){
       const j=joystick, x=e.clientX-j.x,y=e.clientY-j.y;
