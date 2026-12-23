@@ -19,7 +19,7 @@ function townfall(){
   let runTick=0, record=[], playback=false, assisted=false, nextMap=0;
   const trace=[], now=()=>performance.now()*.001;
   const endTicks=180*60;
-  const sites=[[0,485],[0,82],[92,93],[0,336],[-318,92],[-96,513]];
+  const sites=[[0,485],[0,82],[92,93],[0,336],[-318,92],[-96,513],[15.6,113]];
   const fmtTime=t=>Math.floor(t/60)+':'+String(Math.floor(t%60)).padStart(2,'0');
   const launchCursor=()=>{acc=0;lastFrame=now();viewDirty=true};
   const initBtn=(id,n)=>{
@@ -50,28 +50,56 @@ function townfall(){
     $('audio').setAttribute('aria-pressed',!muted);
     if(muted||state!=='playing')audio.mute();else audio.start();
   }
+  // A shared link can open at a specific hour without changing the
+  // recipient's saved preference. User-initiated switches are remembered.
+  const hour=location.hash.slice(1);
+  let night=hour==='night'||(hour!=='sunset'&&stash('night')==='true');
+  let exposure=Number(night);
+  function setNight(active,save=true){
+    night=active;
+    if(save)stash('night',String(night));
+    $('lighting').value=String(+night);
+    drawText('photoHour',night?'Sunset':'Night');
+    $('clock').setAttribute('aria-pressed',String(night));
+    $('clock').querySelector('use').setAttribute('href',night?'#sun':'#moon');
+    $('clock').querySelector('span').textContent=night?'Sunset':'Night';
+    $('clock').title='Switch to '+(night?'sunset':'night')+' (N)';
+    document.body.classList.toggle('night',night);
+    if(state==='paused'||state==='result'||state==='photo'||$('minimal').checked)exposure=+night;
+    viewDirty=true;
+  }
+  setNight(night,false);
+  bind('clock',()=>setNight(!night));
+  $('lighting').onchange=()=>setNight($('lighting').value==='1');
+  addEventListener('hashchange',()=>{
+    if(['#night','#sunset'].includes(location.hash))setNight(location.hash==='#night',false);
+  });
   function screen(name){
     state=name;
     $('cover').hidden=true;
     $('menu').hidden=name!=='menu';
+    $('photo').hidden=name!=='photo';
     $('controls').hidden=!['menu','playing'].includes(name)||hide;
     $('hud').hidden=name!=='playing'||hide;
     $('hiddenHud').hidden=name!=='playing'||!hide;
     $('pause').hidden=name!=='playing';
-    $('overlay').hidden=name==='playing'||name==='menu';
+    $('overlay').hidden=name==='playing'||name==='menu'||name==='photo';
     $('overlay').scrollTop=0;
     release();
     sound();launchCursor();
   }
   function reset(level){
-    s=new StormSim(town);s.setLevel(level);
+    previousView=null;s=new StormSim(town);s.setLevel(level);
     yaw=0;chase=false;eye=null;camTime=0;shot=0;hide=false;playback=false;
     renderer.clear();trace.length=0;nextMap=0;runTick=0;assisted=false;
     timer=0;strike=-10;lastToast=0;nextFlash=6.7;shudder=0;pulses.fill(0);flash=0;
     $('alert').style.opacity=0;
     syncCamera();
   }
-  function home(){reset(2);setMode(mode);screen('menu')}
+  function home(){
+    reset(2);s.x=-39;s.z=381;
+    setMode(mode);screen('menu');
+  }
   function play(replay=false){
     audio.reset();
     reset(mode==='roam'?selected:0);
@@ -116,6 +144,7 @@ function townfall(){
     pausedFrom=state;
     const menu=state==='menu';
     $('result').hidden=true;$('prefs').hidden=false;
+    $('photoStart').hidden=menu;
     $('liveStats').hidden=menu;if(!menu)stats('liveStats');
     $('restart').hidden=menu;$('exit').hidden=menu;
     $('editLevel').hidden=menu||mode!=='roam';
@@ -144,6 +173,44 @@ function townfall(){
     screen('result');
     stats('resultStats');map(true);
   }
+  // Store a camera independent of the controller. A still never advances
+  // the clock, changes the replay inputs or moves the live chase camera.
+  let still=null,previousView=null;
+  function photograph(){
+    if(state==='photo'){screen('playing');hud();return}
+    if(!(state==='playing'||state==='paused'&&pausedFrom==='playing'))return;
+    const cam=previousView||camera();
+    const dx=cam.eye[0]-cam.aim[0],dz=cam.eye[2]-cam.aim[2];
+    still={angle:Math.atan2(dx,dz),dist:Math.hypot(dx,dz),height:cam.eye[1],target:cam.aim.slice(),fov:cam.fov};
+    $('lens').value=still.fov;
+    $('framing').value=clamp(still.target[1],0,175);
+    drawText('photoHour',night?'Sunset':'Night');
+    drawText('save','Save PNG');
+    screen('photo');
+  }
+  function shotView(){
+    return {eye:[still.target[0]+Math.sin(still.angle)*still.dist,still.height,
+      still.target[2]+Math.cos(still.angle)*still.dist],aim:still.target,fov:still.fov};
+  }
+  function takeStill(){
+    // Capture the game buffer before the browser composites the controls.
+    if(state!=='photo')return;
+    const filename='Route53-EF'+s.level+'-'+Math.round(s.time*60)+'.png';
+    draw(true);
+    display.toBlob(blob=>{
+      if(!blob){drawText('save','Try again');return}
+      const a=document.createElement('a');
+      a.download=filename;
+      a.href=URL.createObjectURL(blob);a.click();
+      setTimeout(()=>URL.revokeObjectURL(a.href),10000);
+    },'image/png');
+    viewDirty=true;
+  }
+  bind('save',takeStill);
+  bind('photoStart',photograph);bind('backToStorm',photograph);
+  bind('photoHour',()=>setNight(!night));
+  $('lens').oninput=()=>{still.fov=+$('lens').value;viewDirty=true};
+  $('framing').oninput=()=>{still.target[1]=+$('framing').value;viewDirty=true};
   function release(){
     keys.clear();joystick=orbit=null;press=clickBurst=false;
     $('nub').style.transform='none';
@@ -158,6 +225,11 @@ function townfall(){
     else if(!touch){joystick.x=innerWidth/2;joystick.y=innerHeight*.6;drag(e)}
   }
   function drag(e){
+    if(state==='photo'&&orbit?.id===e.pointerId){
+      still.angle-=.005*(e.clientX-orbit.x);
+      still.height=clamp(still.height+(e.clientY-orbit.y)*still.dist*.0027,1.24,610);
+      orbit.x=e.clientX;orbit.y=e.clientY;viewDirty=true;return;
+    }
     if(joystick?.id===e.pointerId){
       const j=joystick, x=e.clientX-j.x,y=e.clientY-j.y;
       const d=Math.hypot(x,y),den=Math.max(d,j.touch?44:65);
@@ -171,6 +243,10 @@ function townfall(){
   }
   display.oncontextmenu=e=>e.preventDefault();
   display.onpointerdown=e=>{
+    if(state==='photo'){
+      display.setPointerCapture(e.pointerId);
+      orbit={id:e.pointerId,x:e.clientX,y:e.clientY};return;
+    }
     if(state!=='playing')return;
     display.setPointerCapture(e.pointerId);
     if(e.button===2||joystick)orbit={id:e.pointerId,x:e.clientX,y:e.clientY};
@@ -182,6 +258,11 @@ function townfall(){
     if(orbit?.id===e.pointerId)orbit=null;
   };
   display.onwheel=e=>{
+    if(state==='photo'){
+      e.preventDefault();
+      $('lens').value=clamp(still.fov+Math.sign(e.deltaY)*3,18,88);
+      $('lens').oninput();return;
+    }
     if(state!=='playing')return;
     e.preventDefault();$('zoom').value=clamp(zoom*100+Math.sign(e.deltaY)*8,65,180);cameraSettings();
   };
@@ -199,6 +280,14 @@ function townfall(){
   }
   function handleKey(e){
     const k=e.code;
+    if(k==='KeyV'&&!e.repeat&&!e.ctrlKey&&!e.metaKey){photograph();return}
+    if(state==='photo'){
+      if(e.repeat)return;
+      if(k==='Escape'||k==='KeyP')photograph();
+      if(k==='KeyN')setNight(!night);
+      if(k==='KeyF')full();
+      return;
+    }
     if(k==='Escape'||k==='KeyP'){if(!e.repeat){if(state==='paused')resume();else if(state==='playing')pause()}return}
     if(e.target.tagName==='INPUT'||e.target.tagName==='SELECT')return;
     if(k==='Space'&&e.target.tagName==='BUTTON'&&state!=='playing')return;
@@ -206,6 +295,7 @@ function townfall(){
     if(e.repeat)return;
     keys.add(k);
     if(k==='KeyM')mute();
+    if(k==='KeyN')setNight(!night);
     if(k==='KeyF')full();
     if(k==='KeyC')toggleCamera();
     if(k==='KeyH')toggleHud();
@@ -344,10 +434,12 @@ function townfall(){
   function camera(){
     const portrait=innerWidth/innerHeight<.85;
     if(state==='menu'||(state==='paused'&&pausedFrom==='menu')){
-      const pan=Math.sin(menuTime*.12)*13;
-      if(portrait)return {eye:[-23+pan,15,s.z+224],aim:[-6,38,s.z],fov:64};
-      const shift=clamp(innerWidth/innerHeight,1,2.5)*32;
-      return {eye:[-60+pan,22,s.z+180],aim:[-shift,50,s.z],fov:56};
+      const pan=$('minimal').checked?0:Math.sin(menuTime*.137);
+      // Stay between the two live lanes. The storefront, lights, traffic
+      // and vortex are all part of the same scene as the playable county.
+      if(portrait)return {eye:[-40+pan*.43,2.32,536],aim:[-40,12,420],fov:72};
+      const ratio=clamp(innerWidth/innerHeight,.85,2.55);
+      return {eye:[-40+pan*.63,2.18,518+pan*4.5],aim:[-40-15.85*ratio,18,438],fov:61};
     }
     const r=s.radius;
     const shake=$('minimal').checked?0:shudder;
@@ -452,19 +544,20 @@ function townfall(){
       if(Math.max(Math.abs(s.x),Math.abs(s.z))>1060)hint='<b>County line</b> · Turn back toward town';
       else if(playback)hint='Replay · Switch cameras to follow your path';
       else if(s.time<11)hint=coarse?'Drag to steer · Tap <b>Surge</b> near the barn':'<b>WASD</b> Steer　 <b>Right drag</b> Orbit　 <b>Wheel</b> Zoom';
-      else if(s.time<18)hint=coarse?'Try <b>Chaser</b> for a roadside view':'<b>Space</b> Surge　 <b>C</b> Chaser　 <b>H</b> Hide HUD';
+      else if(s.time<18)hint=coarse?'Try <b>Chaser</b> for a roadside view':'<b>Space</b> Surge　 <b>C</b> Chaser　 <b>V</b> Photo mode';
       $('hint').hidden=!hint;
       if($('hint').innerHTML!==hint)$('hint').innerHTML=hint;
     }
   }
-  function draw(){
+  function draw(save=false){
     const inMenu=state==='menu'||state==='paused'&&pausedFrom==='menu';
     const time=inMenu?menuTime:s.time;
-    const factor=Math.min(quality===1?1.5:1,devicePixelRatio||1,Math.sqrt((quality===1?2700000:quality<.1?950000:1720000)/(innerWidth*innerHeight)))*scale;
+    const factor=save?Math.min(3,2400/Math.max(innerWidth,innerHeight),Math.sqrt(3456000/(innerWidth*innerHeight))):Math.min(quality===1?1.5:1,devicePixelRatio||1,Math.sqrt((quality===1?2700000:quality<.1?950000:1720000)/(innerWidth*innerHeight)))*scale;
     const w=Math.max(4,Math.round(innerWidth*factor)),h=Math.max(4,Math.round(innerHeight*factor));
-    const cam=camera();
+    const cam=state==='photo'?shotView():camera();
+    if(state==='playing')previousView=cam;
     flash=lightning(inMenu?(time+3)%14:s.time-strike);
-    const count=renderer.render(town,s,cam,{w,h,time,quality,flash,rain:chase&&!$('minimal').checked?1.4:.72,pulses:$('minimal').checked?quietPulses:pulses});
+    const count=renderer.render(town,s,cam,{w,h,time,quality:save?1:quality,flash,night:exposure,rain:chase&&!$('minimal').checked?1.4:.72,pulses:$('minimal').checked?quietPulses:pulses});
     if(!$('perf').hidden)drawText('perf',Math.round(1/average)+' FPS  '+w+'×'+h+'  '+count+' instances  •  '+s.pool.filter(p=>p.alive).length+' / '+s.pool.length+' debris');
     viewDirty=false;
   }
@@ -472,6 +565,10 @@ function townfall(){
   function tick(t){
     const delta=Math.max(0,t-lastFrame);lastFrame=t;
     if(document.hidden)return;
+    if(exposure!==+night){
+      exposure+=clamp(+night-exposure,-delta*1.55,delta*1.55);
+      viewDirty=true;
+    }
     if(state==='playing'){
       if(delta>.001){
         average+=.06*(Math.min(delta,.25)-average);

@@ -66,6 +66,12 @@ const StormSim = (() => {
           resistance:profile[0]*(.94+.12*this.noise()),profile,
           value:Math.round(profile[2]*(.86+.28*this.noise())/10)*10,
           phase:this.noise()*TAU};
+        // Trim has no mass or hitbox. Keep the original physical component
+        // list and RNG stream unchanged across all rendering distances.
+        o.trimmed=src.detail?.length ? src.parts.concat(src.detail) : src.parts;
+        o.stages=o.trimmed===src.parts ? components : components.concat(src.detail.map(p=>
+          structural ? releaseAt[p[12]]||3 : p[12]==='base' ? 5 : 1));
+        o.contacts=src.contacts; o.utilityNext=src.utilityNext;
         // Only stationary buildings need a broad phase. A fast car scans
         // exactly the grid cell around its centre on each physics step.
         if(structural){
@@ -207,7 +213,7 @@ const StormSim = (() => {
       o.damage=damage;
       if(!o.structural){
         if(damage<1) return;
-        o.destroyed=true;
+        o.destroyed=true; o.failedAt=this.time;
         o.stage=1;
         this.award(o,1,true);
         const kind=o.kind;
@@ -276,7 +282,7 @@ const StormSim = (() => {
       }
       const p=this.pool[index];
       p.type=type; p.alive=true; p.age=p.hits=0;
-      p.landed=false;
+      p.landed=false; p.material=0;
       return p;
     }
     launch(o,part,dx,dz,type,slice=0,slices=1){
@@ -285,14 +291,14 @@ const StormSim = (() => {
       p.source=o;
       p.parts=part ? null : o.parts;
       if(part){
-        p.shape=part[0];p.x=part[1];p.y=part[2];p.z=part[3];
+        p.material=part[13]||0; p.shape=part[0];p.x=part[1];p.y=part[2];p.z=part[3];
         p.w=part[4];p.h=part[5]/slices;p.d=part[6];p.color=part[7];
         p.y+=((slice+.5)/slices-.5)*part[5];
         if(o.kind==='office' || o.kind==='shop'){
           p.w=Math.min(p.w,14);
           p.d=Math.min(p.d,14);
         }
-        p.ry=part[8]||0;p.rx=part[9]||0;p.rz=part[10]||0;p.glow=0;
+        p.ry=part[8]||0;p.rx=part[9]||0;p.rz=part[10]||0;p.glow=p.material===6?-.25:0;
         p.radius=Math.min(3.5,Math.max(.14,Math.sqrt(p.w*p.w+p.h*p.h+p.d*p.d)*.27));
       }else{
         p.x=o.x;p.y=o.height*.5;p.z=o.z;p.ry=p.rx=p.rz=p.glow=0;
@@ -435,7 +441,7 @@ const StormSim = (() => {
         return;
       }
     }
-    draw(put,visible){
+    draw(put,visible,details){
       for(let i=0;i<this.objects.length;i++){
         const o=this.objects[i];
         if(o.destroyed && !o.structural) continue;
@@ -444,18 +450,19 @@ const StormSim = (() => {
         const bend=lx || lz;
         const shift=1-Math.min(.22,(lx*lx+lz*lz)*.5);
         const relax=o.structural && o.stage===3 ? 1-.56*sat((o.damage-.71)/.29) : 1;
-        for(let j=0;j<o.parts.length;j++){
-          if(o.components[j]<=o.stage) continue;
-          const p=o.parts[j];
-          const dark=o.dark && p[11]>0;
-          const color=dark?0x30404a:p[7],glow=dark?0:p[11]||0;
-          if((!bend && !dx && !dz && relax===1) || o.components[j]===5){
-            put(p[0],p[1],p[2],p[3],p[4],p[5],p[6],color,p[8]||0,p[9]||0,p[10]||0,glow);
+        const visibleParts=details && details(o.x,o.z) ? o.trimmed : o.parts;
+        for(let j=0;j<visibleParts.length;j++){
+          if(o.stages[j]<=o.stage) continue;
+          const p=visibleParts[j];
+          const dark=o.dark && (p[11]>0||p[13]===6);
+          const color=dark?0x30404a:p[7],glow=dark?(p[13]===6?-.25:0):p[11]||0;
+          if((!bend && !dx && !dz && relax===1) || o.stages[j]===5){
+            put(p[0],p[1],p[2],p[3],p[4],p[5],p[6],color,p[8]||0,p[9]||0,p[10]||0,glow,null,p[13]);
           }else{
             const h=p[2]*relax;
-            const flap=o.components[j]===2 && o.structural ? o.damage*.98*Math.sin(o.phase+this.time*13) : 0;
+            const flap=o.stages[j]===2 && o.structural ? o.damage*.98*Math.sin(o.phase+this.time*13) : 0;
             put(p[0],p[1]+dx+lx*h,h*shift+Math.abs(flap),p[3]+dz+lz*h,
-              p[4],p[5]*relax,p[6],color,p[8]||0,(p[9]||0)+lz+flap*.43,(p[10]||0)-lx,glow);
+              p[4],p[5]*relax,p[6],color,p[8]||0,(p[9]||0)+lz+flap*.43,(p[10]||0)-lx,glow,null,p[13]);
           }
         }
         // Persistent collapsed remains. Variation is a deterministic function
@@ -481,18 +488,19 @@ const StormSim = (() => {
           const src=p.source;
           const cy=Math.cos(p.ry+src.yaw),sy=Math.sin(p.ry+src.yaw);
           const cz=Math.cos(p.rz),sz=Math.sin(p.rz);
-          for(let j=0;j<p.parts.length;j++){
-            if(src.components[j]===5) continue;
-            const c=p.parts[j];
+          const whole=details && details(p.x,p.z) ? src.trimmed : p.parts;
+          for(let j=0;j<whole.length;j++){
+            if(src.stages[j]===5) continue;
+            const c=whole[j];
             const dx=c[1]-src.x0,y=c[2]-src.height*.5,dz=c[3]-src.z0;
             const x=dx*src.cy-dz*src.sy,z=dx*src.sy+dz*src.cy;
             const y1=cx*y-sx*z, z1=sx*y+cx*z;
             const x2=cz*x-sz*y1,y2=sz*x+cz*y1;
             put(c[0],p.x+scale*(cy*x2+sy*z1),p.y+scale*y2,p.z+scale*(cy*z1-sy*x2),
-              c[4]*scale,c[5]*scale,c[6]*scale,c[7],p.ry+(c[8]||0),(c[0]==='cyl' ? 0 : p.rx)+(c[9]||0),p.rz+(c[10]||0),c[11]||0);
+              c[4]*scale,c[5]*scale,c[6]*scale,c[7],p.ry+(c[8]||0),(c[0]==='cyl' ? 0 : p.rx)+(c[9]||0),p.rz+(c[10]||0),c[11]||0,null,c[13]);
           }
         }else{
-          put(p.shape,p.x,p.y,p.z,p.w*scale,p.h*scale,p.d*scale,p.color,p.ry,p.rx,p.rz,p.glow);
+          put(p.shape,p.x,p.y,p.z,p.w*scale,p.h*scale,p.d*scale,p.color,p.ry,p.rx,p.rz,p.glow,null,p.material);
         }
       }
     }

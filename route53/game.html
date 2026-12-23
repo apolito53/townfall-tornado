@@ -4,12 +4,15 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
 <meta name="theme-color" content="#10191f">
-<title>Townfall Tornado • Route 53</title>
+<title>Townfall Tornado • Route 53 • For Nick</title>
 <style>/*STYLE*/</style>
 </head>
 <body>
 <svg id="icons" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
  <symbol id="twist" viewBox="0 0 32 32"><path fill="currentColor" stroke="none" d="M1 5 31 2 29 7 5 9Zm4 6 23-2-4 5-15 1Zm4 6 15-1-4 4-8 1Zm2 6 9-1-6 8-1-4Z"/></symbol>
+
+ <symbol id="moon" viewBox="0 0 24 24"><path d="M20.7 14.1A9 9 0 0 1 9.9 3.3a9.1 9.1 0 1 0 10.8 10.8Z"/><path d="M16.5 3v5m-2.5-2.5h5M20.5 9v2m-1-1h2"/></symbol>
+ <symbol id="sun" viewBox="0 0 24 24"><circle cx="12" cy="12" r="4.2"/><path d="M12 1.8v2.4m0 15.6v2.4M1.8 12h2.4m15.6 0h2.4M4.8 4.8l1.7 1.7m11 11 1.7 1.7M4.8 19.2l1.7-1.7m11-11 1.7-1.7"/></symbol>
  <symbol id="volume" viewBox="0 0 24 24"><path d="M3 9h4l5-5v16l-5-5H3Zm13-1q4 4 0 8m3-11q7 7 0 14"/></symbol>
  <symbol id="mute" viewBox="0 0 24 24"><path d="M3 9h4l5-5v16l-5-5H3Zm13 0 6 6m0-6-6 6"/></symbol>
  <symbol id="fullscreen" viewBox="0 0 24 24"><path d="M3 9V3h6m6 0h6v6m0 6v6h-6m-6 0H3v-6"/></symbol>
@@ -48,16 +51,17 @@
     <label id="spawn" hidden>Touchdown site
       <select id="site">
         <option>Red Barn</option><option>Downtown</option><option>Water Tower</option>
-        <option>Maple Grove</option><option>Grain Co.</option><option>Route 53</option>
+        <option>Maple Grove</option><option>Grain Co.</option><option>Route 53</option><option>Nick’s</option>
       </select>
     </label>
     <div class="choose" id="startLevel" aria-label="Starting intensity" hidden></div>
     <button class="main" id="play"><svg><use href="#twist"/></svg><span>Touch down</span><svg><use href="#arrow"/></svg></button>
     <div class="foot"><span id="best"></span><button id="guide">Controls &amp; settings <svg><use href="#sliders"/></svg></button></div>
   </div>
-  <small id="signature">ROUTE 53 <em> // </em> A TOWNFALL EXPERIMENT</small>
+  <small id="signature">FOR NICK <em> // </em> ROUTE 53</small>
 </main>
 <div id="controls" hidden>
+  <button id="clock" title="Switch lighting (N)" aria-label="Night mode" aria-pressed="false"><svg><use href="#moon"/></svg><span>Night</span></button>
   <button id="audio" title="Sound (M)" aria-label="Toggle sound"><svg><use href="#volume"/></svg></button>
   <button id="full" title="Fullscreen (F)" aria-label="Fullscreen"><svg><use href="#fullscreen"/></svg></button>
   <button id="pause" title="Pause (Esc)" aria-label="Pause" hidden><svg><use href="#pauseI"/></svg></button>
@@ -80,6 +84,18 @@
   <div id="feed" hidden><i></i> Roadside <span id="roadRange"></span></div>
 </section>
 <div id="hiddenHud" hidden><button id="restore">Show HUD</button></div>
+<section id="photo" hidden aria-label="Photo mode">
+  <div id="photoTop">
+    <button id="backToStorm" title="Resume (V or Esc)">‹ Resume</button>
+    <small>Photo mode <em> / </em> Drag to orbit</small>
+    <button id="save">Save PNG</button>
+  </div>
+  <div id="photoBar">
+    <label>Zoom<input id="lens" type="range" min="18" max="88"></label>
+    <label>Aim up<input id="framing" type="range" min="0" max="175"></label>
+    <button id="photoHour" title="Switch lighting (N)">Night</button>
+  </div>
+</section>
 <div id="overlay" hidden>
   <article id="panel">
     <small class="head"><svg><use href="#twist"/></svg><span id="eyebrow">Townfall Tornado</span></small>
@@ -87,14 +103,16 @@
     <div id="result" hidden><p id="outcome"></p><canvas id="path" width="880" height="324"></canvas><div class="stats" id="resultStats"></div></div>
     <div id="prefs">
       <div class="stats" id="liveStats"></div>
+      <button id="photoStart" hidden><svg><use href="#video"/></svg>Photo mode</button>
       <div class="binds">
         <div><span>Steer</span><b>WASD / arrows · left drag</b></div>
         <div><span>Orbit &amp; zoom</span><b>Right drag · wheel</b></div>
         <div><span>Surge</span><b>Space</b></div>
-        <div><span>Chaser cam</span><b>C</b></div>
-        <div><span>Hide HUD · pause</span><b>H · Esc</b></div>
+        <div><span>Chaser cam · night mode</span><b>C · N</b></div>
+        <div><span>Photo mode · hide HUD · pause</span><b>V · H · Esc</b></div>
       </div>
       <p id="tips">Drive into light structures to grow. Trigger Surge near a roof or vehicle to launch it. Keep hitting targets within 4.5 seconds to build your combo.</p>
+      <label>Lighting<select id="lighting"><option value="0">Sunset</option><option value="1">Night</option></select></label>
       <label>Graphics<select id="quality"><option value="auto">Auto</option><option value="low">Low</option><option value="med">Balanced</option><option value="high">High</option></select></label>
       <label>Camera height<input id="pitch" type="range" min="10" max="67" value="28"></label>
       <label>Camera distance<input id="zoom" type="range" min="65" max="180" value="100"></label>

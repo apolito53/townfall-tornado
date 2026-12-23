@@ -79,14 +79,31 @@ const makeRenderer = canvas => {
   out vec3 pos;
   out vec3 normal;
   out vec4 paint;
+  flat out float material;
   out vec3 sh;
-  out vec3 local;
+  uniform vec2 uStorm;
+  uniform float uTime,uRadius;
+  out vec3 local,metres;
+  out vec2 card;
+  flat out vec3 dimensions;
   void main(){
     mat3 rot=mat3(xAxis,yAxis,cross(xAxis,yAxis));
     pos=rot*(v*size)+at;
     normal=normalize(rot*n);
-    paint=col;
-    local=v;
+    material=floor((col.w+1.5)*.25);
+    paint=vec4(col.rgb,col.w-material*4.);
+    local=v;metres=v*size;dimensions=size;
+    if(material==4.||material==15.){
+      vec2 toCore=uStorm-at.xz;
+      float speed=clamp(uRadius*1.9/(length(toCore)+.01),.1,1.);
+      vec2 bend=mat2(.54,.84,-.84,.54)*normalize(toCore+vec2(.001));
+      float phase=uTime*(1.75+speed)+dot(at.xz,vec2(.13,.27));
+      pos.xz+=(bend*speed+vec2(.14,.04))*(v.y+.5)*size.y*(.21+.093*sin(phase));
+    }
+    if(material==15.){
+      int id=gl_VertexID%6;
+      card=vec2(id==0||id==3||id==5?-1.:1.,id<2||id==3?-1.:1.);
+    }else card=vec2(0.);
     sh=(uSun*vec4(pos,1.)).xyz*0.5+0.5;
     gl_Position=uVP*vec4(pos,1.);
   }`;
@@ -96,90 +113,20 @@ const makeRenderer = canvas => {
   uniform vec3 uEye;
   uniform vec2 uStorm,uVel;
   uniform sampler2D uNoise;
-  uniform float uRadius,uLevel,uFlash,uTime,uQuality,uBurst;
+  uniform float uRadius,uLevel,uFlash,uTime,uQuality,uBurst,uNight;
   out vec4 outC;
   float rn(vec2 p){return texture(uNoise,p/256.).x;}
   `;
   const sunDepth=program(vsrc,`#version 300 es
   precision highp float;
   void main(){}`);
-  const opaque=program(vsrc,common+`
-    uniform sampler2D uShadow,uTrack;
-    uniform float uRange;
-    in vec3 pos;
-    in vec3 normal;
-    in vec4 paint;
-    in vec3 sh;
-    in vec3 local;
-    const vec3 light=vec3(-.619,.45,-.643);
-    float sat(float v){return clamp(v,0.,1.);}
-    vec3 field(vec2 p,float cam){
-      vec2 q=mat2(.999,.034,-.034,.999)*p;
-      vec2 grid=vec2(140.,205.);
-      vec2 cell=floor((q+42.)/grid);
-      vec3 pick=texture(uNoise,(cell+0.5)/256.).rgb;
-      vec2 border=abs(fract((q+42.)/grid)-.5)*grid;
-      float hedge=1.-smoothstep(.2,2.7,min(grid.x*.5-border.x,grid.y*.5-border.y));
-      float wheat=smoothstep(.36,.8,pick.g);
-      float rows=mix(q.x,q.y,step(.5,pick.b));
-      float mask=smoothstep(0.,85.,max(max(-p.x-240.,p.x-165.),max(-p.y-277.,p.y-411.)));
-      mask*=smoothstep(37.,90.,length(p-vec2(19.,463.)));
-      float row=sin(rows*2.7)*.037*(1.-smoothstep(.08,1.8,fwidth(rows)));
-      row+=.025*sin(rows*.38)+.016*sin(rows*1.33);
-      float rough=rn(p*.037)*.16+rn(p*.22)*.09+rn(p*.86)*.055;
-      vec3 crop=mix(vec3(.39,.49,.235),vec3(.77,.60,.305),wheat)*(.81+pick.r*.32+row-hedge*.29);
-      vec3 turf=mix(vec3(.42,.5,.264),vec3(.52,.55,.332),rn(p*.017))*(.98+row*.46);
-      return mix(turf,crop,mask)*(.82+rough);
-    }
-    void main(){
-      vec3 P=pos;
-      vec3 N=normalize(normal);
-      vec3 eye=uEye-P;
-      float d=length(eye);
-      vec3 V=eye/d;
-      vec3 color=paint.rgb;
-      float direct=max(dot(N,light),0.);
-      float shade=1.;
-      if(uQuality>.06 && all(lessThan(abs(sh-.5),vec3(.5)))){
-        float z=sh.z-.00025-.00048*(1.-direct);
-        vec2 f=fract(sh.xy*2048.-.5);
-        vec2 p=sh.xy-f/2048.;
-        vec2 h=vec2(1./2048.,0.);
-        float a=step(z,texture(uShadow,p).r);
-        float b=step(z,texture(uShadow,p+h.xy).r);
-        float c=step(z,texture(uShadow,p+h.yx).r);
-        float dd=step(z,texture(uShadow,p+h.xx).r);
-        float pen=mix(mix(a,b,f.x),mix(c,dd,f.x),f.y);
-        shade=mix(pen,1.,smoothstep(.38,.5,max(abs(sh.x-.5),abs(sh.y-.5))));
-      }
-      vec2 xy=P.xz;
-      float wind=length(xy-uStorm);
-      float dist=wind/uRadius;
-      float deck=rn(xy*.0028+uTime*.025)*.34+.86;
-      float natural=deck*(.62+.38*smoothstep(.3,3.2,dist));
-      if(paint.a<-.5)color=field(xy,d);
-      if(P.y<.17 && N.y>.7){
-        vec2 drift=texture(uNoise,xy/2700.).rg-.5;
-        float scar=texture(uTrack,(xy+drift*6.)/2400.+.5).r;
-        float grit=rn(xy*1.2);
-        color*=.953+.085*grit;
-        color=mix(color,vec3(.31,.227,.17)*(.64+.72*grit),smoothstep(.04,.86,scar)*.92);
-      }
-      float ao=mix(.76,1.,smoothstep(-.55,.58,local.y));
-      if(P.y<.17)ao=1.;
-      vec3 ambient=vec3(.425,.52,.645)*(.87+.13*N.y);
-      vec3 sun=vec3(1.03,.815,.542)*direct*shade;
-      vec3 c=color*(ambient+sun*natural)*ao;
-      c+=vec3(1.,.88,.67)*pow(max(0.,dot(N,normalize(light+V))),26.)*.062*shade;
-      c+=color*max(0.,paint.a)*1.17;
-      c+=uFlash*vec3(.23,.3,.43)*(.85+N.y*.15);
-      c+=vec3(.01,.013,.019);
-      outC=vec4(c,1.);
-    }`);
-  const resolve=program(`#version 300 es
+  const opaque=program(vsrc,common+finishGLSL);
+  const lightPools=makeGroundLights(gl,program);
+  const quad=`#version 300 es
     out vec2 uv;
-    void main(){uv=vec2((gl_VertexID<<1)&2,gl_VertexID&2);gl_Position=vec4(uv*2.-1.,0.,1.);}`,
-    common+`
+    void main(){uv=vec2((gl_VertexID<<1)&2,gl_VertexID&2);gl_Position=vec4(uv*2.-1.,0.,1.);}`;
+  const optics=makeOptics(gl,program,tex,common,quad);
+  const resolve=program(quad,common+`
     uniform mat3 uRay;
     uniform sampler2D uScene,uDepth;
     uniform vec2 uRes;
@@ -221,11 +168,14 @@ const makeRenderer = canvas => {
       float z=texture(uDepth,pixel).r;
       float d=uNear*uFar/(uFar-(uFar-uNear)*z)*length(raw);
       vec3 c;
+      float wet=0.;
       if(z>=1.){
         c=sky(uEye,rd);
         d=6000.;
       } else {
-        c=texture(uScene,pixel).rgb;
+        vec4 scene=texture(uScene,pixel);
+        c=scene.rgb*scene.rgb*3.;
+        wet=1.-scene.a;
         vec3 pt=uEye+rd*d;
         vec3 mist=horizon(rd);
         float amount=1.-exp(-max(0.,d-33.)*.00118);
@@ -244,6 +194,10 @@ const makeRenderer = canvas => {
       vec2 sc=gl_FragCoord.xy/uRes.y;
       if(uRain>0.1){
         c+=vec3(.63,.74,.86)*uRain*(.086*drizzle(sc,164.,8.)+.061*drizzle(sc,278.,11.));
+      }
+      if(uQuality>.06){
+        outC=vec4(sqrt(max(vec3(.0),(c+bead.z)/3.)),wet*(1.-plume.a));
+        return;
       }
       vec2 v=uv-.5;
       c*=1.05-.39*dot(v,v);
@@ -305,8 +259,45 @@ const makeRenderer = canvas => {
       }
     }
   },4096);
+  primitive('cabin',f=>{
+    const p=(x,y,z)=>[x*(y>0?.92:1),y,z*(y>0?.74:1)];
+    for(const i of [-1,1]){
+      f(p(-1,-1,i),p(1,-1,i),p(1,1,i),p(-1,1,i));
+      f(p(i,-1,-1),p(i,-1,1),p(i,1,1),p(i,1,-1));
+      f(p(-1,i,-1),p(1,i,-1),p(1,i,1),p(-1,i,1));
+    }
+  },512);
+  primitive('crown',f=>{
+    const ring=(i,y,r)=>{
+      const t=i%7,a=t*2*Math.PI/7+y*.6;
+      r*=.99+.12*Math.sin(t*21+y*7);
+      return [r*Math.cos(a),y+.12*Math.cos(t*3+y*5),r*Math.sin(a)];
+    };
+    for(let i=0;i<7;i++){
+      let a=ring(i,-.58,.73),b=ring(i+1,-.58,.73);
+      f([-.08,-1,0],a,b);
+      for(const y of [.03,.66]){
+        const r=y>.5?.65:1,c=ring(i,y,r),d=ring(i+1,y,r);
+        f(a,b,c);f(c,b,d);a=c;b=d;
+      }
+      f(a,b,[.085,1,-.09]);
+    }
+  },4096);
+  // Near-tree silhouettes get a sparse, perforated layer of sprigs.
+  // Phyllotaxis distributes the clusters without visible latitude rings.
+  primitive('sprigs',f=>{
+    for(let i=0;i<39;i++){
+      const t=i*2.39996,y=(i+.45)/19.5-1,r=Math.sqrt(1-y*y);
+      const c=Math.cos(t),s=Math.sin(t),len=.91+.066*Math.sin(t*1.4);
+      const point=(x,z)=>[c*(r*len-y*z)-s*x,y*len+z*r,s*(r*len-y*z)+c*x];
+      f(point(-.36,-.34),point(.36,-.34),point(.35,.43),point(-.35,.43));
+    }
+  },512);
+  let cameraX=0,cameraZ=0,leafRange=0;
   const all=Object.values(meshes);
-  function put(shape,x,y,z,w,h,d,color,ry=0,rx=0,rz=0,glow=0){
+  function put(shape,x,y,z,w,h,d,color,ry=0,rx=0,rz=0,glow=0,role=null,mat=0){
+    if(shape==='crown'&&(x-cameraX)**2+(z-cameraZ)**2<leafRange)
+      put('sprigs',x,y,z,w,h,d,color,ry,rx,rz,0,role,15);
     const b=meshes[shape], i=b.count++*16;
     if(i===b.arr.length){let n=new Float32Array(i*2);n.set(b.arr);b.arr=n}
     const a=b.arr;
@@ -314,7 +305,37 @@ const makeRenderer = canvas => {
     const cy=Math.cos(ry),sy=Math.sin(ry),cx=Math.cos(rx),sx=Math.sin(rx),cz=Math.cos(rz),sz=Math.sin(rz);
     a[i+6]=cy*cz;a[i+7]=sz;a[i+8]=-sy*cz;
     a[i+9]=-cy*sz*cx+sy*sx;a[i+10]=cz*cx;a[i+11]=sy*sz*cx+cy*sx;
-    a[i+12]=((color>>16)&255)/255;a[i+13]=((color>>8)&255)/255;a[i+14]=(color&255)/255;a[i+15]=glow;
+    a[i+12]=((color>>16)&255)/255;a[i+13]=((color>>8)&255)/255;a[i+14]=(color&255)/255;a[i+15]=glow+mat*4;
+  }
+  function powerLines(s,eye,visible,q){
+    // Wind bows the spans. A tripped feeder drops at the failing end.
+    for(const a of s.objects){
+      if(a.utilityNext==null || !visible(a.x,a.z,90))continue;
+      const b=s.objects[a.utilityNext];
+      const dist=Math.hypot(eye[0]-a.x,eye[2]-a.z,eye[1]);
+      if(dist>200+370*q)continue;
+      const da=a.destroyed?s.time-a.failedAt:0,db=b.destroyed?s.time-b.failedAt:0;
+      const fall=Math.max(da,db);
+      if(fall>=1.4)continue;
+      const pitch=Math.min(1,3*s.radius/(10+Math.hypot(s.x-a.x,s.z-a.z)));
+      const swing=pitch*Math.sin(s.time*3.3+a.phase)*1.3;
+      const n=dist>220?3:7,thick=(.041+dist*.00167)*Math.min(1,2.4-fall*1.7);
+      for(let k=0;k<2;k++){
+        const [x,y,z]=a.contacts[k],[X,Y,Z]=b.contacts[k];
+        const dx=X-x,dz=Z-z,l=Math.hypot(dx,dz);
+        let px=x+y*a.leanX,py=Math.max(0,y-7*da*da),pz=z+y*a.leanZ;
+        for(let i=1;i<=n;i++){
+          const t=i/n,u=1-t,curve=4*t*u;
+          const nx=x+dx*t+y*(u*a.leanX+t*b.leanX)-dz/l*swing*curve;
+          const ny=Math.max(.1,y-curve*(l*.032+pitch*.3)-7*(da*da*u+db*db*t));
+          const nz=z+dz*t+y*(u*a.leanZ+t*b.leanZ)+dx/l*swing*curve;
+          const len=Math.hypot(nx-px,ny-py,nz-pz);
+          put('box',(px+nx)*.5,(py+ny)*.5,(pz+nz)*.5,thick,thick,len+.01,dist<95?0x24272c:0x444b55,
+            Math.atan2(nx-px,nz-pz),-Math.asin((ny-py)/len));
+          px=nx;py=ny;pz=nz;
+        }
+      }
+    }
   }
   function upload(){
     for(const b of all)if(b.count){
@@ -324,8 +345,12 @@ const makeRenderer = canvas => {
     }
   }
   function batches(isDepth){
-    for(const b of all)if(b.count&&(!isDepth||b!==meshes.plane)){
+    for(const b of all)if(b.count&&(!isDepth||b!==meshes.plane&&b!==meshes.sprigs)){
+      // Roads are thin, coplanar layers sorted bottom-up. Resolve them in
+      // paint order instead of relying on sub-centimetre depth precision.
+      if(b===meshes.plane)gl.depthFunc(gl.ALWAYS);
       gl.bindVertexArray(b.vao);gl.drawArraysInstanced(gl.TRIANGLES,0,b.num,b.count);
+      if(b===meshes.plane)gl.depthFunc(gl.LEQUAL);
     }
     gl.bindVertexArray(null);
   }
@@ -335,9 +360,9 @@ const makeRenderer = canvas => {
     right[2]*sx,up[2]*sy,forward[2]*a,ortho?0:forward[2],
     -dot(eye,right)*sx,-dot(eye,up)*sy,b-dot(eye,forward)*a,ortho?1:-dot(eye,forward)
   ]);
-  const chaff=makeChaff(gl);
-  let bw=0,bh=0;
-  const sunF=norm([.619,-.45,.643]),sunR=norm(cross(sunF,[0,1,0])),sunU=cross(sunR,sunF);
+  const grass=makePrairie(gl,program),chaff=makeChaff(gl);
+  let bw=0,bh=0,lastTown=null,scenery=[];
+  const sunF=norm([.60,-.388,.695]),sunR=norm(cross(sunF,[0,1,0])),sunU=cross(sunR,sunF);
   function render(town,s,cam,opts){
     const {eye,aim,fov}=cam, {w,h,flash,time,quality:q,rain,pulses}=opts;
     if(bw!==w||bh!==h){resize(w,h);bw=w;bh=h}
@@ -349,7 +374,9 @@ const makeRenderer = canvas => {
     const span=130+s.radius*3.2;
     const sun=vp([s.x,15,s.z],sunR,sunU,sunF,1/span,1/span,1/800,0,true);
     for(let b of all)b.count=0;
-    put('plane',0,0,0,12000,1,12000,0,0,0,0,-1);
+    // A single 12 km triangle loses precision at grazing angles on some GPUs.
+    for(let x=-5600;x<=5600;x+=800)for(let z=-5600;z<=5600;z+=800)
+      put('plane',x,0,z,800,1,800,0,0,0,0,-1);
     const drawRange= q<.25?770:q<.6?1110:1550;
     function visible(x,z,r=2){
       const dx=x-eye[0],dz=z-eye[2],dist2=dx*dx+dz*dz;
@@ -357,8 +384,12 @@ const makeRenderer = canvas => {
       const ahead=dx*fwd[0]+dz*fwd[2]-eye[1]*fwd[1];
       return Math.abs(dx*right[0]+dz*right[2])<=Math.max(0,ahead)*tx+2*r+60 && ahead>-r-60 || Math.abs(s.x-x)<span&&Math.abs(s.z-z)<span;
     }
-    for(let a of town.scenery)if(visible(a[1],a[3],Math.max(a[4],a[6])))put(...a);
-    s.draw(put,visible);
+    if(town!==lastTown){lastTown=town;scenery=town.scenery.slice().sort((a,b)=>a[2]-b[2])}
+    for(let a of scenery)if(visible(a[1],a[3],Math.max(a[4],a[6])))put(...a);
+    cameraX=eye[0];cameraZ=eye[2];leafRange=q>.25&&eye[1]<90?(87+52*q)**2:0;
+    const detailSq=(135+175*q)**2;
+    s.draw(put,visible,(x,z)=>(x-eye[0])**2+(z-eye[2])**2<detailSq);
+    powerLines(s,eye,visible,q);
     upload();
     if(dirty){
       gl.activeTexture(gl.TEXTURE1);gl.bindTexture(T,scarMap);gl.texImage2D(T,0,gl.RGBA,gl.RGBA,U8,scars);dirty=false;
@@ -368,10 +399,11 @@ const makeRenderer = canvas => {
       if(l.uEye)gl.uniform3fv(l.uEye,eye);
       if(l.uStorm)gl.uniform2f(l.uStorm,s.x,s.z);
       if(l.uVel)gl.uniform2f(l.uVel,s.vx,s.vz);
-      for(const [k,v] of Object.entries({uNoise:0,uTrack:1,uShadow:2,uScene:3,uDepth:4}))if(l[k])gl.uniform1i(l[k],v);
-      for(const [k,v] of Object.entries({uQuality:q,uTime:time,uLevel:s.level,uFlash:flash,uRadius:s.radius,uBurst:s.burst,uNear:near,uFar:far,uRain:rain}))if(l[k])gl.uniform1f(l[k],v);
+      for(const [k,v] of Object.entries({uNoise:0,uTrack:1,uShadow:2,uScene:3,uDepth:4,uPool:5}))if(l[k])gl.uniform1i(l[k],v);
+      for(const [k,v] of Object.entries({uNight:opts.night||0,uQuality:q,uTime:time,uLevel:s.level,uFlash:flash,uRadius:s.radius,uBurst:s.burst,uNear:near,uFar:far,uRain:rain}))if(l[k])gl.uniform1f(l[k],v);
       return l;
     }
+    lightPools(s,visible,pulses);
     gl.enable(gl.DEPTH_TEST);gl.depthFunc(gl.LEQUAL);gl.depthMask(true);gl.disable(gl.BLEND);gl.disable(gl.CULL_FACE);
     if(q>.06){
       gl.bindFramebuffer(FB,shadowFb);gl.viewport(0,0,SH,SH);gl.clear(gl.DEPTH_BUFFER_BIT);
@@ -381,13 +413,16 @@ const makeRenderer = canvas => {
     gl.bindFramebuffer(FB,mainFb);gl.viewport(0,0,w,h);
     gl.clear(gl.COLOR_BUFFER_BIT|gl.DEPTH_BUFFER_BIT);
     const l=bind(opaque);gl.uniformMatrix4fv(l.uVP,false,matrix);gl.uniformMatrix4fv(l.uSun,false,sun);batches(false);
+    grass(town,s,matrix,sun,eye,opts);
     chaff(matrix,s,q,flash);
     gl.bindFramebuffer(FB,null);gl.disable(gl.DEPTH_TEST);
+    if(q>.06)optics.begin(w,h);
     const u=bind(resolve);
     gl.uniformMatrix3fv(u.uRay,false,ray);
     gl.uniform2f(u.uRes,w,h);
     gl.uniform4fv(u["uPulse[0]"],pulses);
     gl.drawArrays(gl.TRIANGLES,0,3);
+    if(q>.06)optics.end(bind,ray);
     return all.reduce((a,m)=>a+m.count,0);
   }
   return {render,track,clear};

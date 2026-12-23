@@ -14,14 +14,14 @@ em{font-style:normal;color:var(--amber)}
 small,.location,#place,#feed,#timer,#alert,.head{font:700 11px 'Courier New',monospace;text-transform:uppercase;letter-spacing:1.5px}
 #cover{display:grid;align-content:center;justify-items:center;gap:18px;background:#10191f;text-align:center;padding:6vw;z-index:10;font-weight:bold;white-space:pre-wrap;overflow:auto}
 #cover svg{width:54px;height:54px;color:var(--amber)}
-main{background:linear-gradient(90deg,#070e18d9,#0a101bb5 21%,#0a121d47 48%,transparent 65%),linear-gradient(0deg,#070e14ad,transparent 29%)}
+main{background:linear-gradient(90deg,#070e18ed,#08121eca 29%,#0a121d91 42%,transparent 63%),linear-gradient(0deg,#070e14ad,transparent 29%)}
 .location{position:absolute;top:calc(var(--top) + 10px);left:6vw;display:flex;align-items:center;gap:13px;font-size:12px;letter-spacing:2px}
 .location svg{color:var(--amber);width:17px}
 #home{position:absolute;left:6vw;top:50%;transform:translateY(-48%);width:min(39vw,580px)}
 h1{margin:0 0 clamp(22px,5vh,62px);filter:drop-shadow(0px 5px 12px #10141d77)}
 .logo{width:100%;height:auto;display:block;stroke:none}
 #home>*:not(h1){max-width:400px}
-.choose{background:#0d171fc9;border:var(--border);border-radius:7px;display:flex;padding:4px;gap:3px}
+.choose{background:#0d171fea;border:var(--border);border-radius:7px;display:flex;padding:4px;gap:3px}
 .choose button{padding:0 4px;flex:1;min-height:37px;border:none;font-size:13px;letter-spacing:.2px;color:#d8dfe1;background:transparent;border-radius:4px}
 .choose button[aria-pressed=true]{background:#435059;color:white;box-shadow:0 1px 4px #0002}
 .choose button[aria-pressed=true]:before{content:"";background:var(--amber);border-radius:50%;width:6px;height:6px;display:inline-block}
@@ -117,6 +117,7 @@ select{padding:4px 9px}
   #alert{top:30%;font-size:20px}
   #actions{flex-direction:column;bottom:calc(var(--bottom) + 14px)}
   #actions button{font-size:12px;width:122px}
+  #actions kbd{display:none}
   .location{font-size:9px;letter-spacing:1px;gap:6px;left:5vw}
   #panel{padding:18px}
   #hint{font-size:12px;line-height:1.55}
@@ -147,3 +148,42 @@ select{padding:4px 9px}
 #spawn{display:flex;justify-content:space-between;align-items:center;margin:12px 0 16px;font-size:14px;font-weight:700;gap:8px}
 #site{width:54%;min-height:35px;cursor:pointer}
 @media(max-height:540px){#spawn{margin:6px 0;font-size:12px}#site{min-height:26px;padding:2px}}
+
+/* The action in the corner names the other lighting option. */
+body.night{--amber:#8edefc;--pane:rgba(7,17,37,.87)}
+body.night .main:hover{background:#bcf0ff}
+#controls #clock{color:#e9f6ff}
+#controls #clock svg{color:var(--amber)}
+#controls #clock span{display:none}
+#menu:not([hidden])~#controls #clock{padding:0 15px;width:auto;gap:8px}
+#menu:not([hidden])~#controls #clock span{display:inline}
+@media(max-width:520px){
+  #menu:not([hidden])~#controls #clock{padding:0;width:40px}
+  #menu:not([hidden])~#controls #clock span{display:none}
+  .location{letter-spacing:.45px}
+  #photoBar input{touch-action:pan-y}
+}
+@media(max-width:388px){.location{max-width:111px;line-height:1.35}.location em{display:none}}
+@media(max-width:363px){#menu[hidden]~#controls #full{display:none}}
+@media(max-width:720px) and (orientation:landscape){#menu[hidden]~#controls #full{display:none}}
+
+#photoStart{width:100%;margin:5px 0 9px;background:#263947}
+#photoTop,#photoBar{position:fixed;display:flex;align-items:center;gap:16px}
+#photoTop{top:var(--top);left:var(--left);right:var(--right);justify-content:space-between}
+#photoTop small{padding:10px 15px;border-radius:5px;background:var(--pane);letter-spacing:1px}
+#save{background:var(--amber);color:#101823;min-width:103px}
+#photoBar{left:50%;transform:translateX(-50%);bottom:var(--bottom);padding:6px 8px 6px 17px;border-radius:8px;background:var(--pane);border:var(--border)}
+#photoBar label{display:flex;gap:10px;align-items:center;white-space:nowrap;font-weight:700;font-size:13px}
+#photoBar input{width:min(16vw,155px);min-height:34px;margin:0}
+#lens{direction:rtl}
+#photoHour{color:var(--amber);min-width:84px}
+@media(max-width:580px){
+  #photoTop small{display:none}
+  #photoBar{padding:5px 7px 5px 13px;gap:10px}
+  #photoBar label{align-items:start;flex-direction:column;gap:1px;font-size:11px}
+  #photoBar input{width:22vw}
+  #photoHour{min-width:74px;padding:0 12px}
+}
+@media(max-width:900px) and (orientation:landscape){
+  main{background:linear-gradient(90deg,#060e18e0 4%,#08101dc9 36%,#081526a8 47%,transparent 65%),linear-gradient(0deg,#070e14ad,transparent 29%)}
+}

@@ -1,5 +1,5 @@
-// Bounded front-to-back integration of a wind-sheared condensation column.
-// The dust annulus stays attached to the ground as the upper vortex advects.
+// Raymarch the wind-sheared condensation column up to the storm deck.
+// Dust stays grounded even as the upper circulation trails behind.
 const stormGLSL = `
 vec3 tNoise(vec3 p) {
     vec3 cell=floor(p), f=fract(p);
@@ -16,6 +16,7 @@ mat2 tSpin(float angle) {
 
 vec4 tornado(vec3 ro, vec3 rd, float dist) {
     const float deck=400.;
+    const vec2 sun=vec2(-.764,-.645);
     float R=max(uRadius,4.), level=clamp(uLevel*.2,0.,1.);
     vec2 base=ro.xz-uStorm;
     float along=dot(rd.xz,rd.xz), towards=-dot(base,rd.xz);
@@ -27,7 +28,7 @@ vec4 tornado(vec3 ro, vec3 rd, float dist) {
     float nearest=length(base+rd.xz*radialT);
     float maxY=max(ro.y+rd.y*travel,ro.y+rd.y*stop);
     // Conservative convex envelope. Skip rays that cannot touch the clouds.
-    float maxRad=R*2.35+maxY*(.46+1.2*pow(clamp(maxY/deck,0.,1.),3.));
+    float maxRad=R*2.42+maxY*(.46+1.2*pow(clamp(maxY/deck,0.,1.),3.));
     if(nearest>maxRad) return vec4(0.);
     float halfChord=sqrt(max(0.,maxRad*maxRad-nearest*nearest)/max(along,.00001));
     travel=max(travel,radialT-halfChord);
@@ -35,34 +36,51 @@ vec4 tornado(vec3 ro, vec3 rd, float dist) {
 
     float jitter=textureLod(uNoise,gl_FragCoord.xy/256.,0.).x;
     float quality=clamp(uQuality,0.,1.);
+    bool detail=quality>.57;
     float clock=uTime*1.18;
-    float sea=R*.305+4.2;
+    float sea=R*.32+4.;
     float multi=smoothstep(.61,.86,level);
     float twirl=-clock*.53;
     vec2 follower1=vec2(cos(twirl),sin(twirl));
-    vec2 follower2=tSpin(2.61+.36*sin(twirl*.76))*follower1;
-    float width=.65+level*.16;
-    float amplitude=width+.13*uBurst;
+    vec2 follower2=tSpin(2.68+.49*sin(twirl*.86))*follower1;
+    float pulse=.68+.32*cos(1.94+1.62*twirl);
+    float amplitude=.65+.16*level+.13*uBurst;
     vec2 lean=clamp(uVel/40.,vec2(-1.),vec2(1.))*.16;
+    float tilt=length(lean);
+
+    // Keep the lighting palette outside the ray loop.
+    vec3 ambient=mix(vec3(.056,.082,.126),vec3(.026,.034,.074),uNight);
+    vec3 skyLight=mix(vec3(.54,.586,.616),vec3(.178,.24,.38),uNight);
+    vec3 direct=mix(vec3(.46,.264,.105),vec3(.31,.48,.63),uNight);
+    vec3 silver=mix(vec3(.133,.146,.158),vec3(.071,.098,.142),uNight);
+    vec3 dirt=mix(vec3(.091,.037,.018),vec3(.047,.034,.026),uNight);
+    vec3 dustTint=mix(vec3(.87,.665,.49),vec3(.8,.75,.66),uNight);
+    vec3 ceiling=mix(vec3(.116,.156,.203),vec3(.047,.062,.123),uNight);
+    vec3 haze=mix(vec3(.51,.56,.61),vec3(.105,.145,.21),uNight);
+    direct*=.69+.34*smoothstep(-.55,.82,dot(rd.xz,sun));
+
     vec4 result=vec4(0.);
     int budget=int(25.+quality*19.);
     for (int i=0;i<44;i++) {
-        if(i>=budget || travel>=stop || result.a>.98) break;
+        if(i>=budget || travel>=stop || result.a>.972) break;
         float h=clamp(ro.y+rd.y*travel,0.,deck), a=h/deck;
         float flare=h*(.079+.79*a*a*a);
         float core=R*amplitude+flare;
-        float dustH=1.-smoothstep(0.,sea*1.55,h);
-        float bend=h*(1.-.73*a)*(.18-.10*level);
-        float bound=max(core*1.50+R*max(multi*.51,dustH*1.16),R*multi*1.85)+bend+h*.18;
-        float gap=length(base+travel*rd.xz)-bound;
-        if (gap>core*.35) {
-            if(travel>=radialT && rd.y<=0.) break;
+        float bend=h*((1.-.73*a)*(.218-.12*level)+tilt*(1.-.35*a));
+        float radius=max(core*1.55,multi>0. ? 2.04*R-.36*h : 0.);
+        float bound=max(radius,R*(2.35-.48*h/sea))+bend;
+        float axis=length(base+travel*rd.xz);
+        float gap=axis-bound;
+        if(gap>core*.27) {
+            if(travel>=radialT && rd.y<=0. && axis>2.36*R) break;
             travel+=gap/(1.+max(rd.y,0.)*(.7+5.*a*a*a))+.12*core;
             continue;
         }
-        float stride=max(.38,core*mix(.205,.108,quality));
-        stride=min(stride,stop-travel);
-        float t=travel+stride*(.20+.60*jitter);
+        // Spend fewer samples in the low-density outer dust cloud.
+        float stride=core*mix(.211,.111,quality);
+        if(axis>radius+bend) stride*=1.6;
+        stride=min(max(.38,stride),stop-travel);
+        float t=travel+stride*(.29+.42*jitter);
         travel+=stride;
 
         h=max(.0,ro.y+t*rd.y);
@@ -75,60 +93,95 @@ vec4 tornado(vec3 ro, vec3 rd, float dist) {
         float d=length(v);
         core=R*(amplitude+.067*sin(6.7*rise-.74*clock))+flare;
         float rho=d/core;
-        dustH=1.-smoothstep(0.,sea*1.55,h);
-        if(rho>1.54 && (dustH<.001 || d>R*2.15) && (multi<=.0 || d>R*1.85 || h>R*2.)) continue;
+        float dustD=d/R, height=h/R, y=h/sea;
+        bool skirt=y<1.7 && dustD<2.36-.42*y;
+        bool suction=multi>0. && height<2. && dustD<2.12-.21*height;
+        if(rho>1.55 && !skirt && !suction) continue;
 
-        // A helical, upward-moving coordinate frame. Radial shear teases
-        // horizontal streaks from the same billows that carve the silhouette.
+        // Carry the billows up the column. In the comoving frame each
+        // strand twists with altitude and shears inward near the surface.
         vec2 dir=v/max(d,.001);
-        vec2 swirl=tSpin(clock-1.89*rise-.53*rho)*v/core;
-        vec3 p=vec3(swirl,rise*4.4-.79*clock);
-        vec3 n=tNoise(p*vec3(2.23,2.23,.91));
-        vec3 m=tNoise((p+n*.29)*vec3(6.33,6.33,4.5)+clock*.09);
-        vec3 f=textureLod(uNoise,(vec2(swirl.x-.43*swirl.y,p.z*1.46+.18*swirl.y)+
-            (n.xy-.5)*.57+(m.yz-.5)*.23)*vec2(11.,23.)/256.,0.).rgb;
-        float cloud=(n.x-.5)*.53+(m.y-.5)*.3+(f.y-.5)*.20;
+        float lift=rise-.144*clock;
+        vec2 helix=tSpin(.44*clock+3.6*rise+.29*rho)*dir;
+        mat2 stream=tSpin(.97*clock-1.32*rise-.54*rho);
+        vec2 swirl=stream*v/core;
+        vec3 form=vec3(swirl*2.34,lift*4.5);
+        vec3 n=tNoise(form)-.5;
+        vec3 m=tNoise(vec3((helix*(.76+.24*rho)+n.xy*.17)*7.6,lift*11.+n.z*1.73))-.5;
+        vec3 f=textureLod(uNoise,(vec2(swirl.x-.43*swirl.y,lift*5.7+.18*swirl.y)+
+            n.xy*.48+m.yz*.27)*vec2(13.,24.)/256.,0.).rgb-.5;
+        float cloud=.52*n.x+.325*m.y+.175*f.y;
         float edge=1.-rho+cloud;
-        float body=smoothstep(-.15,.26,edge)*smoothstep(.0,.2+R*.1,h);
-        float strand=max(0.,(f.x*.29+m.z*.37+n.z*.48)-.54)*smoothstep(-.43,.0,edge);
-        body+=strand*1.26;
+        float ridge=n.z*.28+m.z*.63+f.x*.24;
+        float strand=smoothstep(.04,.37,ridge)*smoothstep(-.52,-.04,edge);
+        float body=(smoothstep(-.13,.24,edge)+.43*strand)*smoothstep(.0,.2+R*.1,h)
+                  *(1.-smoothstep(1.27,1.55,rho));
 
-        // Short-lived satellite fingers on a wider orbit. The tips
-        // bend inward and merge with the cloud above the debris skirt.
-        float dustD=d/R;
-        float fingers=0.;
-        if(multi>.0 && h<R*2. && dustD<1.85) {
-            float height=h/R;
-            vec2 orb=tSpin(-height*.61)*(v/R)-(n.xy-.5)*.13;
-            float lane=1.52-.28*height;
-            vec2 g=orb-follower1*lane, j=orb-follower2*(lane-.14);
-            float strandDist=sqrt(min(dot(g,g),dot(j,j)));
-            float strength=multi*(1.-smoothstep(1.24,2.,height));
-            fingers=(1.-smoothstep(.02,.19+.12*height,strandDist+(m.z-.5)*.15))*strength;
-            body+=fingers*1.41;
+        // Secondary vortices form on separate paths and fold into the core.
+        float fingers=0., collar=0.;
+        vec2 normal=dir;
+        if(suction) {
+            float wave=sin(6.*height-1.62*clock);
+            mat2 arc=tSpin(-height*(.38+.23*height)+.071*wave);
+            vec2 orb=v/R-n.xy*.154;
+            float lane=1.63-.27*height-.38*smoothstep(.48,1.77,height);
+            vec2 g=orb-arc*follower1*(lane-.037*wave);
+            vec2 j=orb-arc*follower2*(lane-.091+.106*wave);
+            bool smaller=dot(g,g)>dot(j,j);
+            vec2 side=smaller?j:g;
+            float r=length(side);
+            float strength=multi*(1.-smoothstep(1.23,2.,height));
+            float width=.164+.142*height+.101*m.z+.064*n.x;
+            if(smaller) {
+                strength*=pulse;
+                width*=.87;
+            }
+            fingers=(1.-smoothstep(.023,width,r+.032*f.y))*strength;
+            body+=fingers*1.82;
+            collar=(1.-smoothstep(.08,.36,r))*strength*(1.-smoothstep(.1,.5,height));
+            normal=mix(dir,side/max(r,.01),fingers);
         }
-        float rim=1.-smoothstep(.10,1.18,abs(dustD-.84));
-        float dust=smoothstep(-.08,.38,rim*dustH+n.y*.51+m.x*.31+f.x*.18-.75);
-        dust*=dustH*smoothstep(0.,.6,h);
-        float opacity=(body*4.89 + dust*1.62)*stride/core;
+
+        // The inflow wraps tight near the core. Dust tongues outside the
+        // debris cloud follow slower spirals, feeding rolls at the lip.
+        float dust=0., roll=0.;
+        if(skirt) {
+            vec3 curl=n;
+            if(detail) {
+                vec2 inflow=tSpin(.42*clock-1.31*dustD+.24*y)*dir;
+                curl=tNoise(vec3(inflow*3.5,(dustD+.52*y+.45*clock)*3.4))-.5;
+            }
+            float ring=1.-smoothstep(.02,1.34,abs(dustD-.86)+.49*y);
+            float dustEdge=ring-.24*y+n.y*.33+m.x*.36+f.z*.24+curl.x*.64+collar*.57;
+            dust=smoothstep(.07,.6,dustEdge)*smoothstep(0.,.47,h)
+                *(1.-smoothstep(1.78,2.36,dustD+.42*y))*(1.-smoothstep(1.07,1.7,y));
+            roll=dust*(curl.x*.22+curl.y*.34+.11*(y-.4));
+        }
+        float opacity=(body*5.25 + dust*1.38)*stride/core;
         if(opacity<.001) continue;
 
-        // Radial optical depth, broad warm backlight and cool skylight.
-        float facing=dot(dir,vec2(-.764,-.645));
-        float shade=clamp(facing*.50+.47+cloud*.41+(n.z-.5)*.32+(m.x-.5)*.19,0.,1.);
-        vec3 col=mix(vec3(.055,.079,.106),vec3(.57,.605,.62),shade);
-        col=mix(col,vec3(.128,.145,.18),.42*fingers);
-        float light=smoothstep(-.20,.62,facing)*smoothstep(-.56,.08,-edge);
-        col+=vec3(.39,.232,.09)*light*(1.-.7*fingers);
-        col+=vec3(.21,.215,.20)*(m.y-.45)+vec3(.178,.17,.155)*(f.x-.49);
-        col+=vec3(.23,.22,.20)*strand;
-        float soil=clamp(dust*.82 + (1.-smoothstep(.0,sea*2.,h))*(.95+n.y*.55),0.,1.);
-        col=mix(col,col*vec3(.89,.68,.51)+vec3(.076,.034,.018),soil);
-        col=mix(col,vec3(.125,.161,.20),smoothstep(.49,.96,a)*.90);
-        col+=uFlash*vec3(.38,.46,.60)*(.25+shade+1.2*a);
-        col=mix(col,vec3(.51,.56,.61),smoothstep(260.,1800.,t)*.45);
+        // Trace a short distance toward the light through the broad
+        // billows to shade the folds. Thin wisps catch the light first.
+        float facing=dot(normal,sun);
+        float occlusion=0.;
+        if(detail && rho<1.46) {
+            float sampleCloud=tNoise(form+vec3(.72*(stream*sun),.126)).x-.5;
+            occlusion=(sampleCloud-n.x)*(1.-fingers)*(1.-smoothstep(1.33,1.46,rho));
+        }
+        float shade=clamp(facing*.45+.46+cloud*.44+ridge*.27-.44*occlusion,0.,1.);
+        float eclipse=smoothstep(.0,.59,-dot(dir,sun))*fingers;
+        vec3 col=mix(ambient,skyLight,smoothstep(-.08,1.,shade)*(1.-.46*eclipse));
+        float light=(1.-.92*eclipse)*smoothstep(-.32,.55,facing+.14*strand-.7*occlusion)
+                    *smoothstep(-.46,.15,-edge-.13*occlusion);
+        col+=direct*light;
+        col+=silver*(strand+.88*m.y+f.x+.18*ridge+roll*4.);
+        float soil=clamp(dust*.79 + (1.-smoothstep(.12,sea*2.,h))*(.97+n.y*.55),0.,1.);
+        col=mix(col,col*dustTint+dirt,soil);
+        col=mix(col,ceiling,smoothstep(.49,.96,a)*.90);
+        col+=uFlash*vec3(.36,.46,.6)*(.23+shade+1.2*a);
+        col=mix(col,haze,smoothstep(260.,1800.,t)*.45);
         float weight=(1.-result.a)*(1.-exp(-opacity*(1.-smoothstep(.68,1.,a))));
-        result+=vec4(max(col,vec3(.02)),1.)*weight;
+        result+=vec4(max(col,vec3(.012)),1.)*weight;
     }
     return result;
 }

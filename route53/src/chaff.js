@@ -90,7 +90,7 @@ void main() {
 precision highp float;
 in vec3 vColor;
 out vec4 color;
-void main(){ color=vec4(vColor,1.); }`;
+void main(){ color=vec4(sqrt(max(vColor,vec3(0.))/3.),1.); }`;
 
   const program = gl.createProgram();
   for (const [type, source] of [[gl.VERTEX_SHADER, vertex], [gl.FRAGMENT_SHADER, fragment]]) {
