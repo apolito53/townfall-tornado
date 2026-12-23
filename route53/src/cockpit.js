@@ -1,9 +1,12 @@
 // Windshield and dashboard sit outside the temporal history so needles,
 // radio text and wiper edges remain sharp even at reduced 3D resolution.
-function makeCockpit(canvas){
+function makeCockpit(canvas,touchRadar){
   const g=canvas.getContext('2d'),tau=2*Math.PI;
   const map=document.createElement('canvas'),m=map.getContext('2d');
   map.width=504;map.height=284;
+  // On touchscreens the actual map is the button. Its CSS box leaves
+  // both lower corners free for steering and the pedals.
+  if(touchRadar)touchRadar.append(map);
   const amber='#ffbd4b',mint='#78f3d6',white='#e1edf1',ink='#0a1118';
   const limit=(x,a,b)=>Math.min(b,Math.max(a,x));
   let prev=null,lastScan=-1,lastMode=false,W,H;
@@ -253,6 +256,7 @@ function makeCockpit(canvas){
     if(prev!==car||car.s.time-lastScan>.108||velocity!==lastMode){
       prev=car;lastScan=car.s.time;lastMode=velocity;scan(car,velocity);
     }
+    if(touchRadar)return;
     if(!inside||compact)smallCluster(car);
     tablet(car,velocity,inside,compact);
   };

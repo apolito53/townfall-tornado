@@ -222,7 +222,7 @@ body.night .main:hover{background:#bcf0ff}
 /* Chaser instruments */
 #cab{position:fixed;inset:0;width:100%;height:100%;pointer-events:none}
 body.driving #hud{background:none}
-body.driving #hud>:not(#fieldUI):not(#stick){display:none}
+body.driving #hud>:not(#fieldUI){display:none}
 #dispatch,#transmission,#driveKeys,#waypoint,#radarMode{position:absolute}
 #dispatch,#transmission,#driveKeys{border:var(--border);border-radius:7px;background:#07131ee0;box-shadow:0 4px 20px #02090e30;backdrop-filter:blur(5px)}
 #dispatch{top:var(--top);left:var(--left);padding:12px 16px;color:#eaf2ef;min-width:251px}
@@ -237,7 +237,11 @@ body.driving #hud>:not(#fieldUI):not(#stick){display:none}
 #transmission{top:var(--top);left:50%;transform:translateX(-50%);padding:10px 14px;font-size:13px;font-weight:600;max-width:38vw;line-height:1.45;display:flex;align-items:center;gap:10px}
 #transmission b{color:#7ff3d6;font:700 13px monospace}
 #driveKeys{display:flex;gap:5px;left:var(--left);bottom:30%;padding:4px;align-items:center;pointer-events:auto}
-#driveKeys button,#driveHelp{gap:7px;min-height:36px;font-size:13px;padding:0 11px;background:transparent;border:0;color:#eaf7ff;display:inline-flex;font-weight:600;align-items:center}
+#driveKeys button,#driveHelp,#brakeHelp{gap:7px;min-height:36px;font-size:13px;padding:0 11px;background:transparent;border:0;color:#eaf7ff;display:inline-flex;font-weight:600;align-items:center}
+#truckViews{display:flex;gap:inherit}
+#driveKeys svg,#truckStats,#radarMode span{display:none}
+#panel #drivePrefs{margin:14px 0}
+#drivePrefs select{min-height:36px}
 #driveKeys button:hover,#driveKeys button[aria-pressed=true]{background:#384753}
 #driveKeys #drop{background:var(--amber);color:#19212b;font-weight:800}
 #driveKeys #drop:disabled{background:#384753;color:#eaf7ff}
@@ -257,17 +261,16 @@ body.driving #prefs label:has(#follow),body.driving #prefs label:has(#pitch),bod
  #target{font-size:16px;margin:4px 0 2px}
  #directive{font-size:11px}
  #driveKeys{gap:1px;padding:3px}
- #driveKeys button,#driveHelp{font-size:12px;padding:0 9px}
+ #driveKeys button,#driveHelp,#brakeHelp{font-size:12px;padding:0 9px}
  #transmission{max-width:35vw;left:53%;font-size:12px}
 }
 @media(max-width:789px),(max-height:469px),(pointer:coarse){
  #radarMode{bottom:2%;right:1%;width:min(43vw,50vh);height:min(31vw,35vh)}
- #driveHelp{display:none}
+ #driveHelp,#brakeHelp{display:none}
  #driveKeys button{min-height:42px}
  #driveKeys{bottom:31%;left:auto;right:var(--right)}
  #driveKeys kbd{display:none}
  #transmission{top:calc(var(--top) + 92px);left:var(--left);max-width:45%;transform:none;padding:6px 9px}
- body.driving #stick{bottom:calc(11vh + 11px);left:var(--left)}
 }
 @media(max-height:469px) and (orientation:landscape){
  #dispatch{padding:6px 9px;min-width:193px}
@@ -277,15 +280,111 @@ body.driving #prefs label:has(#follow),body.driving #prefs label:has(#pitch),bod
  #driveKeys button{min-height:36px;font-size:11px}
  #transmission{top:calc(var(--top) + 73px);max-width:38%;font-size:11px}
  #driveKeys button{padding:0 7px}
- body.driving #stick{bottom:calc(4vh + 53px)}
 }
 @media(max-width:585px) and (orientation:portrait){
  #dispatch{top:calc(var(--top) + 50px);left:var(--left);max-width:90%}
  #transmission{top:calc(var(--top) + 146px);max-width:90vw}
  #driveKeys{bottom:calc(5vh + 30vw);flex-direction:column;gap:3px}
  #driveKeys button{width:90px}
- body.driving #stick{bottom:calc(5vh + 30vw)}
  #driveKeys button{font-size:13px}
 }
 @media(max-width:750px){#home .choose button{font-size:12px;gap:5px}}
 @media(max-width:630px) and (orientation:landscape){#home .choose button{font-size:11px}#home .choose button:before{display:none}}
+
+/* Two thumb positions stay fixed across cab, storm and exterior views. */
+.touch.driving{
+  --pad:min(43vw,clamp(152px,23vw,214px));
+  --base:max(calc(env(safe-area-inset-bottom) + 7px),var(--space));
+  --pedal:clamp(58px,10.2vmin,80px);
+  --gap:8px;
+}
+.touch.driving #controls{gap:4px}
+.touch.driving #controls button{min-height:44px;width:44px}
+.touch.driving #driveKeys{display:contents;pointer-events:none}
+.touch.driving #driveKeys button,#touchDrive button,#radarMode{
+  pointer-events:auto;touch-action:none;-webkit-touch-callout:none;-webkit-tap-highlight-color:transparent;
+}
+.touch.driving #truckViews{
+  position:absolute;right:var(--right);top:calc(var(--top) + 50px);gap:6px;
+}
+.touch #truckViews button,.touch.driving #driveKeys #drop,#touchDrive button{
+  min-height:44px;width:auto;border-radius:11px;border:1px solid #d0ecff59;
+  box-shadow:inset 0 1px 0 #fff2,0 3px 10px #0209143d;background:#081523d9;
+  padding:0 9px;font-weight:bold;font-size:13px;
+}
+.touch.driving #truckViews button{width:91px;gap:5px}
+.touch.driving #truckViews button[aria-pressed=true]{color:var(--amber);border-color:currentColor}
+.touch.driving #driveKeys svg{display:block;width:18px;height:18px}
+.touch #driveKeys kbd,.touch #brakeHelp,.touch #driveHelp,.touch #chaseBinds{display:none}
+@media(pointer:coarse){.touch #drivePrefs label:has(#spaceAction){display:none}}
+.touch #panel #drivePrefs select{min-height:44px}
+#touchDrive>div{
+  position:absolute;bottom:var(--base);width:var(--pad);display:grid;gap:var(--gap);
+  grid-template-columns:repeat(2,minmax(0,1fr));grid-auto-rows:var(--pedal);
+}
+#touchDrive #wheelPad{left:var(--left);grid-template-rows:44px var(--pedal)}
+#touchDrive #pedals{right:var(--right)}
+#touchDrive button{padding:0;gap:5px;font-size:12px;transition:background .06s,border-color .06s}
+#touchDrive button:active{transform:none}
+#touchDrive button.down,#touchDrive button[aria-pressed=true]{background:var(--amber);color:#111f2b;border-color:#fff8}
+#touchDrive #cruise{grid-column:1/-1;grid-row:1;margin-right:calc(46px + var(--gap))}
+#touchDrive #park{grid-column:2;grid-row:1;justify-self:end;width:46px}
+#touchDrive #cruise svg{width:17px}
+#touchDrive #turnLeft svg,#touchDrive #turnRight svg{width:32px;height:32px;stroke-width:3}
+#touchDrive #pedals button{flex-direction:column;gap:4px;text-transform:uppercase;letter-spacing:1px;font:bold 11px monospace}
+#touchDrive #pedals svg{width:32px;height:24px}
+#touchDrive #brakePedal,#touchDrive #park{color:#ffb29c}
+#touchDrive #gasPedal{border-color:#7fffd4b3;color:#8afad6}
+#touchDrive #gasPedal.latched{background:#114135eb}
+#touchDrive #gasPedal.down{background:#80ffd1;color:#082821}
+#touchDrive #brakePedal.down,#touchDrive #park.down{background:#ff9271;color:#301508}
+.touch.driving #driveKeys #drop{
+  position:absolute;bottom:calc(var(--base) + var(--pedal) + var(--gap));right:var(--right);
+  color:#0c1c2b;background:var(--amber);width:var(--pad);font-size:14px;
+}
+.touch.driving #driveKeys #drop.now{background:#80ffd1}
+.touch.driving #driveKeys #drop:disabled{background:#26333dee;color:#b8c4cc}
+.touch.driving #radarMode{
+  position:absolute;left:50%;top:auto;bottom:var(--base);right:auto;transform:translateX(-50%);
+  width:min(31vw,32vh,222px,calc(100vw - 2 * var(--pad) - var(--left) - var(--right) - 24px));
+  height:auto;opacity:1;display:block;padding:4px;border-radius:9px;background:#0a1822f0;border:1px solid #869997;
+  box-shadow:0 4px 12px #0004;
+}
+.touch.driving #radarMode canvas{display:block;width:100%;height:auto;border-radius:4px}
+.touch.driving #radarMode span{display:block;position:absolute;right:6px;top:6px;padding:2px 4px;background:#071822c4;color:#93ffe1;font:bold 10px monospace;letter-spacing:.6px}
+.touch.driving #dispatch{min-width:196px;padding:8px 10px}
+.touch #truckStats{display:flex;align-items:center;justify-content:space-between;gap:6px;font:700 10px monospace;text-transform:uppercase;margin-top:6px}
+#speedRead{color:var(--amber);font-size:12px}
+#truckRead{color:#87f6d9}
+.touch #transmission{top:calc(var(--top) + 108px);max-width:min(43vw,310px);font-size:12px}
+@media(max-height:469px){
+  .touch.driving #dispatch{padding:6px 9px}
+  .touch #transmission{top:calc(var(--top) + 101px);font-size:11px}
+  .touch.driving{--pedal:54px;--gap:6px}
+}
+@media(max-width:600px) and (min-height:470px),(max-width:474px){
+  .touch.driving #truckViews{top:var(--top);right:auto;left:var(--left);gap:4px}
+  .touch.driving #truckViews button{width:auto;padding:0 9px;font-size:12px}
+  .touch.driving #driveKeys #cabView svg,.touch.driving #driveKeys #trackCell svg{display:none}
+  .touch.driving #controls button{width:44px}
+  .touch.driving #dispatch{top:calc(var(--top) + 52px);min-width:0;width:calc(100vw - var(--left) - var(--right) - 36vw - 8px);padding:8px}
+  .touch.driving #target{font-size:clamp(13px,3.9vw,16px)}
+  .touch.driving #directive{font-size:clamp(9px,2.7vw,11px)}
+  .touch.driving #radarMode{left:auto;right:var(--right);top:calc(var(--top) + 52px);transform:none;bottom:auto;width:36vw;max-width:185px}
+  .touch.driving #transmission{top:calc(var(--top) + 168px);max-width:calc(100vw - var(--left) - var(--right))}
+  .touch.driving{--pad:min(43vw,194px);--pedal:clamp(60px,16vw,78px)}
+}
+@media(min-width:475px) and (max-height:365px){
+  .touch.driving #transmission{top:calc(var(--top) + 98px);max-width:36vw;padding:5px 7px}
+  .touch.driving #transmission b{display:none}
+  .touch.driving #waypoint b{font-size:11px}
+  .touch.driving #waypoint i{margin-top:6px}
+}
+@media(max-width:380px){
+  .touch.driving #menu[hidden]~#controls #full{display:none}
+  .touch.driving #truckStats{font-size:9px;gap:2px}
+  .touch.driving #speedRead{font-size:10px}
+  .touch.driving #dispatch{padding:6px}
+  .touch.driving #unit{font-size:10px}
+  #touchDrive #cruise{font-size:11px;gap:3px}
+}

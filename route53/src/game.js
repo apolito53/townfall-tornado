@@ -7,11 +7,25 @@ function townfall(){
   const shortMoney=n=>n>=1e6?'$'+(n/1e6).toFixed(2)+'M':money(n);
   const display=$('display'), coarse=matchMedia('(pointer:coarse)').matches||navigator.maxTouchPoints>0;
   const town=makeTown(53), renderer=makeRenderer(display), audio=new StormAudio();
-  const cockpit=makeCockpit($('cab')),originalMode=$('modeInfo').textContent;
+  const cockpit=makeCockpit($('cab'),coarse?$('radarMode'):null),originalMode=$('modeInfo').textContent;
+  document.body.classList.toggle('touch',coarse);
   let rig=null,outside=false,watch=false,velocity=false,lookAround=0;
   const inCab=()=>!!rig&&!outside&&!watch&&!lookAround&&state!=='photo'&&state!=='compare';
   const stash=(key,val)=>{try{if(val===undefined)return localStorage.getItem('tf53.'+key); localStorage.setItem('tf53.'+key,val)}catch{}};
-  const bind=(id,f)=>$(id).addEventListener('click',e=>{e.currentTarget.blur();f()});
+  const bind=(id,f)=>{
+    const button=$(id);
+    button.addEventListener('click',e=>{button.blur();f()});
+    // When another finger is steering, a tap may not synthesize a click.
+    // Handle secondary taps directly on the live driving HUD.
+    if(coarse&&button.closest('#controls,#fieldUI')){
+      button.addEventListener('pointerup',e=>{
+        if(rig&&state==='playing'&&e.pointerType==='touch'&&!e.isPrimary&&
+          button.contains(document.elementFromPoint(e.clientX,e.clientY))){
+          e.preventDefault();f();
+        }
+      });
+    }
+  };
   const drawText=(id,v)=>{if($(id).textContent!==String(v))$(id).textContent=v};
   const keys=new Set(), pulses=new Float32Array(16);
   let s, state='init', mode=location.hash==='#chaser'||document.body.hasAttribute('data-chaser')?'chaser':'challenge', selected=0, muted=stash('mute')==='true', menuTime=4;
@@ -20,6 +34,7 @@ function townfall(){
   let flash=0,nextFlash=7,strike=-10,shudder=0, timer=0, lastToast=0, toastP=0;
   let joystick=null, orbit=null, press=false, clickBurst=false, pausedFrom='playing',viewDirty=true;
   let runTick=0, record=[], playback=false, assisted=false, nextMap=0;
+  const driver=makeDriverControls($,keys,()=>state==='playing'&&rig&&!playback);
   const trace=[], now=()=>performance.now()*.001;
   const endTicks=180*60;
   const sites=[[0,485],[0,82],[92,93],[0,336],[-318,92],[-96,513],[15.6,113]];
@@ -45,6 +60,7 @@ function townfall(){
     const driving=m==='chaser';
     document.body.classList.toggle('driving',driving);
     $('chaseBinds').hidden=!driving;$('stormBinds').hidden=driving;
+    $('drivePrefs').hidden=!driving;
     $('play').querySelector('span').textContent=driving?'Start chase':'Touch down';
     $('play').querySelector('use').setAttribute('href',driving?'#pickup':'#twist');
     drawText('modeInfo',driving?'Drive north on Route 53. Drop a probe in the tornado’s path, record two seconds at 75+ mph and escape.':originalMode);
@@ -174,12 +190,12 @@ function townfall(){
     $('liveStats').hidden=menu;if(!menu)stats('liveStats');
     $('restart').hidden=menu;$('exit').hidden=menu;
     $('editLevel').hidden=menu||mode!=='roam';
-    const driver=mode==='chaser';
-    drawText('title',driver?(menu?'Chaser controls':'Chase paused'):menu?'Storm controls':'Storm paused');
-    drawText('tips',driver?(coarse?'Drag up to drive, down to brake or reverse, sideways to steer. Tap Probe near the diamond. Tap Track to watch the storm. Tap the radar to switch views. ':'Drop with Space near the amber diamond. Hold Q or toggle Track to watch the storm. R switches between echoes and wind toward or away from the truck. ')+
-      'Any probe that records 75 mph for two seconds counts. Finish at least 245 m from the funnel. On radar, white is your truck and the dashed line is the forecast.':stormTips);
+    const driving=mode==='chaser';
+    drawText('title',driving?(menu?'Chaser controls':'Chase paused'):menu?'Storm controls':'Storm paused');
+    drawText('tips',driving?(coarse?'Steer with the arrows. Hold Gas or tap Cruise to keep accelerating. Brake cancels Cruise. Hold Brake to reverse or (P) to stop. Tap Probe or slide up from Gas to drop one. Tap Track to watch the storm. Tap the radar to switch views. ':'Tap to correct your heading, hold to turn. Hold Q to watch the storm or drag to look around. ')+
+      'Road assist straightens small corrections on pavement. Drop at the green diamond, record 75+ mph for two seconds and get 245 m clear.':stormTips);
     drawText('eyebrow',menu?'Prairie County':(playback?'Replay':mode==='roam'?'Free roam':'Outbreak')+' / '+money(s.score));
-    if(driver)drawText('eyebrow',menu?'Prairie County':(playback?'Replay':'Unit 53')+' / '+fmtTime(Math.max(0,90-Math.floor(s.time))));
+    if(driving)drawText('eyebrow',menu?'Prairie County':(playback?'Replay':'Unit 53')+' / '+fmtTime(Math.max(0,90-Math.floor(s.time))));
     drawText('resume',menu?'Back':playback?'Resume replay':'Resume');
     drawText('restart',playback?'Restart replay':'Restart');
     drawText('exit','Main menu');
@@ -318,6 +334,7 @@ function townfall(){
   bind('inspect',inspect);bind('checkPhoto',inspect);bind('stopCompare',inspect);bind('compareHour',compareNight);
   function release(){
     keys.clear();joystick=orbit=null;press=clickBurst=false;
+    driver.reset();
     lookAround=0;if(rig){watch=false;syncTruck()}
     $('nub').style.transform='none';
   }
@@ -358,7 +375,7 @@ function townfall(){
     }
     if(state!=='playing')return;
     display.setPointerCapture(e.pointerId);
-    if(e.button===2||joystick)orbit={id:e.pointerId,x:e.clientX,y:e.clientY};
+    if(rig||e.button===2||joystick)orbit={id:e.pointerId,x:e.clientX,y:e.clientY};
     else stick(e);
   };
   display.onpointermove=drag;
@@ -385,6 +402,7 @@ function townfall(){
   function toggleHud(){
     if(state!=='playing')return;
     hide=!hide;
+    if(hide&&rig&&coarse)release();
     $('controls').hidden=$('hud').hidden=hide;
     $('hiddenHud').hidden=!hide;
   }
@@ -424,24 +442,27 @@ function townfall(){
     if(k==='F3'){e.preventDefault();$('perf').hidden=!$('perf').hidden}
     if(k==='Enter'&&state==='menu'&&e.target.tagName!=='BUTTON')play();
     if(state!=='playing')return;
-    if(k==='Space')clickBurst=true;
     if(rig){
+      if(!playback)driver.sample(k==='KeyE'||(k==='Space'&&$('spaceAction').value==='probe'));
       if(k==='KeyQ'){watch=true;syncTruck()}
       if(k==='KeyR'){velocity=!velocity;syncTruck()}
       if(k==='KeyX'){rig.wiping=!rig.wiping;rig.radio(rig.wiping?'Wipers on.':'Wipers parked.',1.3)}
       return;
     }
+    if(k==='Space')clickBurst=true;
     if(k==='KeyR'){yaw=0;eye=null;shot++}
     if(mode==='roam'&&/^Digit[0-5]$/.test(k)){s.setLevel(+k.slice(-1));eye=null;toast('EF'+s.level)}
   }
   addEventListener('keydown',handleKey);
   addEventListener('keyup',e=>{
     keys.delete(e.code);
+    if(rig&&state==='playing'&&!playback)driver.sample();
     if(e.code==='KeyQ'&&rig){watch=false;syncTruck()}
   });
   addEventListener('blur',()=>{if(state==='playing')pause();release()});
   document.addEventListener('visibilitychange',()=>{if(document.hidden&&state==='playing')pause();launchCursor()});
   addEventListener('resize',()=>viewDirty=true);
+  addEventListener('orientationchange',()=>{if(coarse&&rig&&state==='playing')pause()});
   display.addEventListener('webglcontextlost',e=>{e.preventDefault();if(state==='playing')pause();$('cover').hidden=false;drawText('cover','Restoring graphics…')});
   display.addEventListener('webglcontextrestored',()=>location.reload());
   bind('challenge',()=>setMode('challenge'));bind('roam',()=>setMode('roam'));
@@ -449,7 +470,6 @@ function townfall(){
   bind('cabView',toggleCamera);
   bind('trackCell',()=>{watch=!watch;syncTruck()});
   bind('radarMode',()=>{velocity=!velocity;syncTruck()});
-  bind('drop',()=>{if(state==='playing'&&rig&&!playback)clickBurst=true});
   bind('guide',pause);bind('play',()=>play());bind('pause',pause);bind('resume',resume);
   bind('exit',home);bind('restart',()=>play(playback||state==='result'));
   bind('camera',toggleCamera);bind('restore',toggleHud);bind('full',full);bind('audio',mute);
@@ -473,6 +493,19 @@ function townfall(){
   effects();
   $('follow').checked=stash('follow')!=='false';
   $('follow').onchange=()=>stash('follow',$('follow').checked);
+  function driverSettings(){
+    const legacy=$('spaceAction').value==='probe';
+    $('drop').querySelector('kbd').textContent=legacy?'Space':'E';
+    $('drop').title=legacy?'Deploy a probe (Space or E)':'Deploy a probe (E)';
+    $('brakeHelp').querySelector('kbd').textContent=legacy?'Shift':'Space';
+    drawText('driveBindings',legacy?'Shift / Space or E':'Space / E');
+  }
+  for(const id of ['spaceAction','steerAssist']){
+    const saved=stash(id);
+    if([...$(id).options].some(o=>o.value===saved))$(id).value=saved;
+    $(id).onchange=()=>{stash(id,$(id).value);driverSettings()};
+  }
+  driverSettings();
   if(coarse)drawText('tips','Drag to steer. Use a second finger to orbit. Tap Surge to tear roofs loose and send cars flying. Tap Roadside to change cameras. Keep hitting targets within 4.5 seconds for a combo.');
   else $('tips').textContent+=' Press R to reset the view. In Free roam, 0–5 set storm intensity.';
   const stormTips=$('tips').textContent;
@@ -488,23 +521,22 @@ function townfall(){
     }
     return goal||[0,0];
   }
-  function step(){
-    const k=(a,b)=>Number(keys.has(a)||keys.has(b));
-    let dx=k('ArrowRight','KeyD')-k('ArrowLeft','KeyA')+(joystick?.ax||0);
-    let dz=k('ArrowDown','KeyS')-k('ArrowUp','KeyW')+(joystick?.az||0);
-    let power=rig?clickBurst:press||keys.has('Space')||clickBurst;
-    clickBurst=false;
+  function step(until=Infinity){
     const prev=s.level;
     if(rig){
       // Let the player read the dashboard before spending intercept time.
       // An idle lead-in is not recorded and cannot change a replay.
-      if(!playback&&!runTick&&Math.abs(dz)<.075&&!power)return;
-      let input=[dx,-dz,keys.has('ShiftLeft')||keys.has('ShiftRight'),power];
-      if(playback)input=record[runTick];
-      else record.push(input);
+      const input=playback?record[runTick]:driver.read(until);
+      if(!playback&&!runTick&&(!input[1]||input[2])&&!input[3])return;
+      if(!playback)record.push(input);
       rig.tick(...input);
       if(!muted&&rig.cue)audio.event({type:rig.cue,x:rig.x,z:rig.z,power:.72});
     }else{
+      const k=(a,b)=>Number(keys.has(a)||keys.has(b));
+      const dx=k('ArrowRight','KeyD')-k('ArrowLeft','KeyA')+(joystick?.ax||0);
+      const dz=k('ArrowDown','KeyS')-k('ArrowUp','KeyW')+(joystick?.az||0);
+      let power=press||keys.has('Space')||clickBurst;
+      clickBurst=false;
       const a=chase?0:yaw;
       let x=dx*Math.cos(a)+dz*Math.sin(a),z=dz*Math.cos(a)-dx*Math.sin(a);
       if(playback)[x,z,power]=record[runTick];
@@ -693,8 +725,10 @@ function townfall(){
     $('cabView').querySelector('span').textContent=outside?'Cab':'Exterior';
     $('trackCell').setAttribute('aria-pressed',watch);
     $('radarMode').setAttribute('aria-pressed',velocity);
+    $('radarMode').querySelector('span').textContent=velocity?'VEL':'REF';
     $('drop').hidden=playback;
-    $('driveHelp').hidden=playback;
+    $('touchDrive').hidden=!coarse||playback;
+    $('brakeHelp').hidden=$('driveHelp').hidden=playback;
   }
   function chaseHud(){
     const p=rig.winner||rig.strongest,ready=rig.ready,goal=rig.goal,locked=rig.data;
@@ -714,7 +748,14 @@ function townfall(){
     $('uplink').style.transform='scaleX('+(transmit?progress:1-Math.min(1,rig.distance/395))+')';
     $('dispatch').classList.toggle('link',transmit);
     $('dispatch').classList.toggle('urgent',ready||rig.air.wind>85);
-    const message=!runTick&&!playback?(coarse?'Push the stick up to start the chase.':'Hold W or ↑ to start the chase.'):
+    if(coarse){
+      drawText('speedRead',rig.speedMph+(rig.speed<-.15?' REV':' MPH'));
+      drawText('truckRead','Truck '+Math.ceil(rig.health)+'%');
+      drawText('windRead','Wind '+Math.round(rig.air.wind));
+      drawText('brakeLabel',rig.speed<-.15?'Rev':'Brake');
+    }
+    const message=!runTick&&!playback?(coarse?'Hold Gas or tap Cruise.':'Hold W or ↑ to start the chase.'):
+      ready&&!playback?(coarse?'Tap Probe or slide up from Gas.':'Press '+$('drop').querySelector('kbd').textContent+' to deploy a probe.'):
       s.time<rig.callTime?rig.call:rig.air.wind>=83?'Destructive winds. Leave the core!':
       Math.max(Math.abs(rig.x),Math.abs(rig.z))>1080?'County line. Turn back.':
       Math.abs(rig.cross)>36?'Crosswind '+(rig.cross<0?'← ':'→ ')+Math.round(Math.abs(rig.cross))+' mph':
@@ -813,7 +854,7 @@ function townfall(){
         }
       }
       acc+=Math.min(delta,.16);
-      while(acc>=1/60&&state==='playing'){acc-=1/60;step()}
+      while(acc>=1/60&&state==='playing'){acc-=1/60;step(t-acc)}
       if(state==='playing'){
         hud();
         if(!muted)audio.update(s,Math.min(.12,delta),rig?inCab():chase,

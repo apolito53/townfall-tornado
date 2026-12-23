@@ -10,18 +10,24 @@ From this directory, run `node build.mjs` with Node 18 or newer. Open `dist/inde
 
 Select **Chaser** on the title screen or open the game with `#chaser` at the end of the URL. For a standalone copy that opens with Chaser selected, run `node build.mjs --chaser`. The normal build still opens on Outbreak.
 
-Drive the orange pickup north from the fields on Route 53. You have three probes and 90 seconds. The clock waits for your first throttle or deployment input. For a first run, hold W, pass the gas station and release a probe as the diamond turns green. Keep going to put distance between you and the storm. Hold Q for a look back.
+Drive the orange pickup north from the fields on Route 53. You have three probes and 90 seconds. The clock waits for your first throttle or deployment input. For a first run, hold W or tap Cruise, pass the gas station and release a probe as the diamond turns green. Keep going to put distance between you and the storm. Hold Q or tap Track for a look back.
+
+Tap to make small corrections, hold to turn. **Road assist** gently brings the pickup parallel to the road after a small correction. You control the lane, and wind can still push you across it. Select **Manual** under Controls & settings to disable this help. The **Space bar** setting restores the original probe shortcut if you prefer. Both settings are saved locally.
+
+On phones, steer with your left thumb. Slide between arrows or pedals without lifting. Keep your right thumb on Gas and slide up onto Probe to release one while accelerating. Alternatively, tap **Cruise** to keep the throttle open and use your right thumb for probes or the camera. Tap Cruise again, brake or pause to cancel it. Hold the brake through the brief stop to reverse. Hold the circled P to stop without reversing.
 
 A probe slides with the truck’s momentum and takes 0.65 seconds to anchor. A single probe needs a total of two seconds at 75 mph or higher. Get the truck at least 245 metres from the funnel with that data and some health left to finish. Your best wind reading on a successful run is saved separately. A late arrival can put the truck directly in the core. Watch your crosswind, avoid flying debris and use a later crossing if needed.
 
 | Action | Keyboard | Touch |
 | --- | --- | --- |
-| Drive, brake or reverse | W / S or up / down | Stick up / down |
-| Steer | A / D or left / right | Stick left / right |
-| Handbrake | Shift | Brake with the stick |
-| Release one probe | Space | Probe |
+| Accelerate | W or ↑ | Hold Gas or tap Cruise |
+| Brake, hold to reverse | S or ↓ | Brake |
+| Steer | A / D or ← / → | Left and right arrows |
+| Handbrake | Space or Shift | Hold (P) |
+| Release one probe | E | Tap Probe or slide up from Gas |
 | Cab or exterior | C | Exterior / Cab |
 | Look toward the storm | Hold Q or toggle Track | Track |
+| Look around | Drag the scenery | Drag the scenery |
 | Radar mode | R | Tap the radar |
 | Park or resume wipers | X | Automatic wipers |
 | Night / pause | N / Esc | Top controls |
@@ -67,7 +73,8 @@ Choose **Watch replay** from the Outbreak results to revisit the same damage fro
 
 ## Implementation
 
-- `src/intercept.js` applies a time-varying forecast to the 60 Hz StormSim controller. The pickup, wind and independent probe samples run at the same fixed step. Chaser records throttle, steering, brake and deployment. Cameras, wipers and radar display settings have no effect on scoring.
+- `src/driver.js` timestamps changes to keyboard and touch controls. Chaser records steering, throttle, handbrake, deployment and the active steering assist per tick. A replay uses the recorded inputs even if the player changes a setting.
+- `src/intercept.js` applies a time-varying forecast to the 60 Hz StormSim controller. The pickup, wind and independent probe samples run at the same fixed step. Cameras, wipers and radar display settings have no effect on scoring.
 - `src/truck.js` draws the pickup and probe models in the main depth, lighting and motion passes. `src/cockpit.js` draws the instruments and swept windshield at display resolution. Audio uses the existing Web Audio mixer with generated engine and equipment cues. The three WX transmissions in `src/radio.js` are synthetic Flite RMS voice clips. Regenerate them with `node tools/bake-radio.mjs` if FFmpeg with Flite is installed. Playback and ordinary builds need no FFmpeg installation.
 
 - `src/world.js` produces seeded town data. `src/sim.js` advances it in fixed 1/60 second ticks with a spatial grid of structural targets, staged failures, traffic, 520 heavy debris slots and 1,280 smaller fragments. Gameplay uses arcade wind and collision rules.
@@ -90,6 +97,7 @@ node build.mjs
 ## Verify
 
 - `node tools/test-chaser.cjs` checks the drive, 75 mph threshold, separation, missed drops, timer, vehicle damage, steering, brake, reverse and deterministic replay. The in-browser checks also cover the camera, radar, wipers, single-release input and return to Outbreak.
+- After building, `node tools/check-touch.cjs` uses Playwright and Chromium to check mobile target sizes, simultaneous contacts, sliding, cancellation, Cruise and a full touch intercept with replay. Set `CHROMIUM_PATH` to use a local Chromium executable.
 
 - `node tools/test-sim.cjs` checks an isolated vehicle strike against a wind-only control, progression timing on a fixed route, peak debris load, reset and transforms.
 - `node tools/check-game.mjs` creates a local test build. Open `dist/check-game.html` to exercise WebGL, mode selection, pause, input, scoring, replay and auto-steer. It runs the long sequences without drawing intermediate frames.

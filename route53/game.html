@@ -77,16 +77,32 @@
       <strong id="target"></strong>
       <span id="directive"></span>
       <div class="bar"><div id="uplink"></div></div>
+      <div id="truckStats"><b id="speedRead"></b><span id="truckRead"></span><span id="windRead"></span></div>
     </section>
     <div id="transmission" role="status"><b>WX</b><span id="message"></span></div>
     <div id="waypoint" hidden><b></b><i></i></div>
     <div id="driveKeys">
       <span id="driveHelp"><kbd>WASD</kbd> Drive</span>
-      <button id="cabView"><kbd>C</kbd><span>Exterior</span></button>
-      <button id="trackCell" aria-pressed="false" title="Look at the storm"><kbd>Q</kbd>Track</button>
-      <button id="drop" title="Deploy a probe (Space)"><kbd>Space</kbd><span>Probe ×3</span></button>
+      <span id="brakeHelp"><kbd>Space</kbd> Handbrake</span>
+      <div id="truckViews">
+        <button id="cabView" title="Switch camera"><kbd>C</kbd><svg aria-hidden="true"><use href="#video"/></svg><span>Exterior</span></button>
+        <button id="trackCell" aria-pressed="false" title="Look at the storm"><kbd>Q</kbd><svg aria-hidden="true"><use href="#twist"/></svg>Track</button>
+      </div>
+      <button id="drop" title="Deploy a probe (E)"><kbd>E</kbd><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2v12m-5-5 5 5 5-5M3 20h18M6 17l-3 3m15-3 3 3"/></svg><span>Probe ×3</span></button>
     </div>
-    <button id="radarMode" aria-label="Toggle radar velocity view" title="Reflectivity / radial velocity (R)" aria-pressed="false"></button>
+    <div id="touchDrive" hidden>
+      <div id="wheelPad" role="group" aria-label="Steering">
+        <button id="cruise" aria-pressed="false" title="Keep accelerating until braking"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 19a10 10 0 1 1 16 0ZM12 13l5-6M5 12h2m0-6 1.5 2M12 4v2"/><circle cx="12" cy="13" r="1.5"/></svg>Cruise</button>
+        <button id="park" aria-label="Handbrake" title="Hold handbrake"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="8"/><path d="M3 5q-5 7 0 14M21 5q5 7 0 14M10 16V8h3a2.5 2.5 0 0 1 0 5h-3"/></svg></button>
+        <button id="turnLeft" aria-label="Steer left"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m15 5-7 7 7 7"/></svg></button>
+        <button id="turnRight" aria-label="Steer right"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m9 5 7 7-7 7"/></svg></button>
+      </div>
+      <div id="pedals" role="group" aria-label="Pedals">
+        <button id="brakePedal" aria-label="Brake, hold to reverse"><svg viewBox="0 0 32 24" aria-hidden="true"><rect x="3" y="6" width="26" height="13" rx="3"/><path d="M9 10v5m5-5v5m5-5v5m5-5v5"/></svg><span id="brakeLabel">Brake</span></button>
+        <button id="gasPedal" aria-label="Accelerate"><svg viewBox="0 0 32 24" aria-hidden="true"><rect x="9" y="1" width="14" height="22" rx="3"/><path d="M14 5v14m4-14v14"/></svg>Gas</button>
+      </div>
+    </div>
+    <button id="radarMode" aria-label="Toggle radar velocity view" title="Reflectivity / radial velocity (R)" aria-pressed="false"><span>REF</span></button>
   </div>
   <div id="meter">
     <div class="numbers"><span id="ef">EF0</span><span id="velocity">76</span><small>MPH</small></div>
@@ -135,11 +151,17 @@
       <div class="stats" id="liveStats"></div>
       <button id="photoStart" hidden><svg><use href="#video"/></svg>Photo mode</button>
       <div class="binds" id="chaseBinds" hidden>
-        <div><span>Drive / brake / reverse</span><b>WASD or arrows</b></div>
-        <div><span>Handbrake / deploy probe</span><b>Shift / Space</b></div>
+        <div><span>Accelerate</span><b>W or ↑</b></div>
+        <div><span>Steer</span><b>A / D or ← / →</b></div>
+        <div><span>Brake, hold to reverse</span><b>S or ↓</b></div>
+        <div><span>Handbrake / deploy probe</span><b id="driveBindings">Space / E</b></div>
         <div><span>Cab or exterior / track storm</span><b>C / Q</b></div>
         <div><span>Radar / wipers / night</span><b>R / X / N</b></div>
         <div><span>Compare / photo / HUD</span><b>B / V / H</b></div>
+      </div>
+      <div id="drivePrefs" hidden>
+        <label>Steering<select id="steerAssist"><option value="on">Road assist</option><option value="off">Manual</option></select></label>
+        <label>Space bar<select id="spaceAction"><option value="brake">Handbrake</option><option value="probe">Deploy probe</option></select></label>
       </div>
       <div class="binds" id="stormBinds">
         <div><span>Steer</span><b>WASD / arrows · left drag</b></div>

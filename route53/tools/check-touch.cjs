@@ -1,0 +1,118 @@
+// Run after node build.mjs. Use real Chromium touch contacts and advance
+// only the game clock by hand so each gesture has a repeatable duration.
+'use strict';
+const assert=require('node:assert/strict');
+const {readFileSync}=require('node:fs');
+const {join}=require('node:path');
+const {chromium}=require('playwright');
+const hook=()=>{
+  muted=true;setMode('chaser');
+  window.advance=n=>{
+    if(state==='paused'&&pausedFrom==='playing'&&n===-1)resume();
+    for(let i=0;i<n&&state==='playing';i++)step();
+    if(state==='playing')hud();
+    return {state,runTick,speed:rig?.speed,steer:rig?.steer,pedal:rig?.pedal,brake:rig?.brake,
+      probes:rig?.probes.length,result:rig?.result,peak:rig?.peak,health:rig?.health,watch,velocity,outside};
+  };
+};
+async function test(browser){
+  const page=await browser.newPage({hasTouch:true,isMobile:true,viewport:{width:390,height:844}});
+  const errors=[];
+  page.on('pageerror',e=>errors.push(e.message));
+  const control=await page.context().newCDPSession(page);
+  const html=readFileSync(join(__dirname,'../dist/index.html'),'utf8');
+  await page.setContent(html.replace('/*TEST_HOOK*/',()=> '('+hook.toString()+')();return;'));
+  const advance=(n=1)=>page.evaluate(n=>window.advance(n),n);
+  const tap=id=>page.locator('#'+id).tap();
+  await tap('play');
+  assert.equal((await advance(100)).runTick,0);
+  const ids=['turnLeft','turnRight','gasPedal','brakePedal','park','cruise','drop','cabView','trackCell','radarMode','pause'];
+  for(const [width,height] of [[320,568],[360,740],[390,844],[430,932],[568,320],[640,360],
+    [667,375],[740,380],[812,375],[844,390],[915,412],[1024,768],[768,1024],[390,844]]){
+    await page.setViewportSize({width,height});
+    await advance(-1);
+    const problems=await page.evaluate(ids=>{
+      const problems=[],rects=[];
+      for(const id of ids){
+        const b=document.getElementById(id),r=b.getBoundingClientRect();
+        if(r.width<44||r.height<44||r.left<0||r.top<0||r.right>innerWidth+.1||r.bottom>innerHeight+.1)
+          problems.push(id+' bounds '+JSON.stringify(r));
+        if(!b.contains(document.elementFromPoint(r.x+r.width/2,r.y+r.height/2)))problems.push(id+' obscured');
+        for(const [name,q] of rects)if(r.left<q.right&&r.right>q.left&&r.top<q.bottom&&r.bottom>q.top)problems.push(id+' overlaps '+name);
+        rects.push([id,r]);
+      }
+      return problems;
+    },ids);
+    assert.deepEqual(problems,[],width+'×'+height+' '+problems);
+  }
+  console.log('PASS  Tap targets in portrait, landscape and tablet layouts');
+  const positions={};
+  for(const id of ids){
+    const {x,y,width,height}=await page.locator('#'+id).boundingBox();
+    positions[id]={x:x+width/2,y:y+height/2};
+  }
+  const touch=(type,...ids)=>control.send('Input.dispatchTouchEvent',{type,
+    touchPoints:ids.map((id,index)=>({...positions[id],id:index+1}))});
+  const down=(...ids)=>touch('touchStart',...ids);
+  const move=(...ids)=>touch('touchMove',...ids);
+  const up=()=>touch('touchEnd');
+  const upSecond=id=>control.send('Input.dispatchTouchEvent',{type:'touchEnd',touchPoints:[{...positions[id],id:2}]});
+  await down('gasPedal');
+  assert.ok((await advance(210)).speed>10);
+  await down('gasPedal','turnLeft');
+  const left=await advance(9);
+  assert.ok(left.steer<0&&left.pedal===1);
+  await move('gasPedal','turnRight');
+  const right=await advance(13);
+  assert.ok(right.steer>0&&right.pedal===1);
+  await move('drop','turnRight');
+  const first=await advance(1);
+  assert.ok(first.pedal===1&&first.steer>0&&first.probes===1);
+  await move('gasPedal','turnRight');await advance(46);
+  await move('drop','turnRight');
+  assert.equal((await advance(1)).probes,1);
+  await touch('touchCancel');
+  const released=await advance(15);
+  assert.ok(!released.steer&&!released.pedal&&!released.brake);
+  console.log('PASS  Two thumbs, steering reversal, swipe drop, one per hold and touch cancellation');
+  await down('gasPedal');
+  await move('brakePedal');
+  assert.ok((await advance()).brake);
+  await up();
+  await down('gasPedal');
+  await down('gasPedal','trackCell');await upSecond('trackCell');
+  const track=await advance();
+  assert.ok(track.watch&&track.pedal===1,'Track while holding Gas '+JSON.stringify(track));
+  await down('gasPedal','radarMode');await upSecond('radarMode');
+  assert.ok((await advance()).velocity);
+  await down('gasPedal','pause');await upSecond('pause');
+  assert.equal((await advance()).state,'paused');
+  await up();await tap('resume');
+  assert.equal((await advance()).pedal,0);
+  await tap('cruise');
+  assert.equal((await advance()).pedal,1);
+  await down('park');
+  assert.equal((await advance()).brake,true);
+  await up();
+  assert.equal((await advance()).pedal,0);
+  await tap('cruise');await down('brakePedal');await advance(200);await up();
+  assert.equal((await advance()).pedal,0);
+  console.log('PASS  Rolling between pedals, secondary camera/radar/pause taps, cruise cancellation');
+  await tap('pause');await tap('restart');
+  await tap('cruise');await advance(842);
+  await tap('drop');
+  const result=await advance(5400);
+  assert.equal(result.result,'clear');
+  assert.equal(result.probes,1);
+  await tap('restart');
+  assert.ok(await page.locator('#touchDrive').isHidden());
+  const replay=await advance(5400);
+  assert.deepEqual([replay.result,replay.peak,replay.runTick],[result.result,result.peak,result.runTick]);
+  assert.deepEqual(errors,[]);
+  console.log('PASS  Cruise, tap to deploy, escape and replay at',result.peak,'mph');
+}
+(async()=>{
+  const browser=await chromium.launch({executablePath:process.env.CHROMIUM_PATH,
+    args:['--use-gl=angle','--use-angle=swiftshader','--enable-unsafe-swiftshader']});
+  try{await test(browser)}finally{await browser.close()}
+})().catch(e=>{console.error(e);process.exitCode=1});

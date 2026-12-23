@@ -23,9 +23,15 @@ const Intercept = (() => {
       v*(c[k]-a[k])/(c[0]-a[0])-u*(d[k]-b[k])/(d[0]-b[0]));
     return {x:coord(1),z:coord(2),ef:coord(3)};
   }
-  function paved(roads,x,z){
-    return roads.some(r=>Math.abs((r.ew?z:x)-r.at)<=r.w/2+.6
-      && (r.ew?x:z)>=r.min && (r.ew?x:z)<=r.max);
+  function roadAt(roads,x,z,heading){
+    let road;
+    for(const r of roads){
+      const along=r.ew?x:z;
+      if(along<r.min||along>r.max||Math.abs((r.ew?z:x)-r.at)>r.w/2+.6)continue;
+      // At a junction use the road we're following, in either direction.
+      if(!road||r.ew===(Math.abs(Math.sin(heading))>.707))road=r;
+    }
+    return road;
   }
   // Same spatial profile as the structural wind field, sampled at a point.
   function wind(s,x,z){
@@ -51,6 +57,7 @@ const Intercept = (() => {
     constructor(s,town){
       this.s=s;this.roads=town.streets;
       this.x=-38.12;this.z=718;this.heading=0;this.steer=0;
+      this.rack=0;this.reverseWait=0;
       this.side=0;this.speed=0;this.vx=0;this.vz=0;this.roll=0;this.pitch=0;
       this.health=100;this.offroad=false;this.odometer=0;this.contact=0;
       this.shock=0;this.chassis=0;this.brake=false;this.pedal=0;
@@ -171,12 +178,39 @@ const Intercept = (() => {
       }
       this.x=clamp(this.x,-1098,1098);this.z=clamp(this.z,-1098,1098);
     }
-    drive(steering,pedal,brake){
-      this.offroad=!paved(this.roads,this.x,this.z);
-      this.pedal=pedal;
+    steerTruck(input,road,grip,assist){
+      // A short key / thumb tap is a trim adjustment. Sustained pressure
+      // progressively reaches full lock. Unwind faster than we wind on.
+      const speed=Math.abs(this.speed),fast=sat((speed-6)/26);
+      const unwind=this.rack*input<0||Math.abs(input)<Math.abs(this.rack);
+      const step=dt*(unwind?10:mix(4.6,2.85,fast));
+      this.rack+=clamp(input-this.rack,-step,step);
+      this.steer=this.rack*(.58+.42*Math.abs(this.rack));
+      const angle=this.steer*.57/(1+speed*speed*(.0065+.003*fast));
+      let turn=clamp(this.speed*Math.tan(angle)/3.35,-1.22,1.22)*Math.sqrt(grip);
+      // Straighten a released wheel on a nearly parallel road. Never
+      // choose a route, move the pickup sideways, or fight a held turn.
+      if(assist&&road&&!input&&!this.rack&&speed>2){
+        const axis=road.ew?Math.PI/2:0;
+        const error=axis+Math.round((this.heading-axis)/Math.PI)*Math.PI-this.heading;
+        const blend=sat((.18-Math.abs(error))/.065);
+        turn+=error*blend*mix(2.4,3.25,fast);
+      }
+      this.heading+=dt*turn;
+      return turn;
+    }
+    drive(steering,pedal,brake,assist){
+      const road=roadAt(this.roads,this.x,this.z,this.heading);
+      this.offroad=!road;
       // A light headwind can add millimetres per second after braking.
       // Treat that as rest so it cannot keep blocking the opposite gear.
       if(Math.abs(this.speed)<.06&&pedal*this.speed<=0)this.speed=0;
+      // S first stops the vehicle. Holding it through a brief standstill
+      // selects reverse. Pressing S from rest backs up immediately.
+      if(pedal>=0||brake)this.reverseWait=0;
+      else if(this.speed>0)this.reverseWait=18;
+      else if(this.reverseWait>0){this.reverseWait--;pedal=0}
+      this.pedal=brake?0:pedal;
       this.brake=brake||pedal*this.speed<0;
       const grip=this.offroad?.56:1;
       const air=wind(this.s,this.x,this.z);
@@ -187,11 +221,7 @@ const Intercept = (() => {
       this.speed+=dt*(accel-Math.sign(before)*drag);
       if(before*this.speed<0||(!pedal&&Math.abs(this.speed)<.05))this.speed=0;
       this.speed=clamp(this.speed,-11,35);
-      this.steer+=(steering-this.steer)*(1-Math.exp(-dt*(steering?8:14)));
-      // Bicycle steering, limited at speed by available lateral grip.
-      const angle=this.steer*.54/(1+this.speed*this.speed*.0065);
-      const turn=clamp(this.speed*Math.tan(angle)/3.35,-1.22,1.22)*Math.sqrt(grip);
-      this.heading+=dt*turn;
+      const turn=this.steerTruck(steering,road,grip,assist);
       const sin=Math.sin(this.heading),cos=Math.cos(this.heading);
       this.cross=air.x*cos+air.z*sin;
       const pressure=.00158*air.wind;
@@ -209,7 +239,7 @@ const Intercept = (() => {
       this.pitch=mix(this.pitch,clamp((this.speed-before)*.094,-.05,.03),.14);
       this.chassis=(this.offroad?.043:.007)*Math.sin(this.odometer*1.63)*sat(Math.abs(this.speed)/11);
     }
-    tick(steer=0,pedal=0,brake=false,deploy=false){
+    tick(steer=0,pedal=0,brake=false,deploy=false,assist=true){
       if(this.result)return;
       const s=this.s,t=++this.ticks*dt;
       const f=forecast(t);
@@ -219,7 +249,7 @@ const Intercept = (() => {
       // Steering uses the same velocity response as the playable tornado.
       s.step(dt,(f.x-s.x)*8/v,(f.z-s.z)*8/v);
       this.spin+=dt*(2+this.air.wind*.187);
-      this.drive(clamp(steer,-1,1),clamp(pedal,-1,1),brake);
+      this.drive(clamp(steer,-1,1),clamp(pedal,-1,1),brake,assist);
       if(this.ticks===360&&!this.probes.length)this.radio('Westbound funnel. Watch the crosswind.',3,'windAlert');
       if(deploy)this.drop();
       this.sample();
