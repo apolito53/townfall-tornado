@@ -388,3 +388,25 @@ body.driving #prefs label:has(#follow),body.driving #prefs label:has(#pitch),bod
   .touch.driving #unit{font-size:10px}
   #touchDrive #cruise{font-size:11px;gap:3px}
 }
+
+/* Leave the wheel and tablet clear while looking out of the cab. */
+@media(min-width:568px) and (orientation:landscape){
+  .touch.driving #radarMode{
+    top:var(--top);bottom:auto;width:min(29vw,28vh,196px,calc(100vw - 440px));
+  }
+}
+
+/* The desktop radar hit area is on the mounted screen. */
+body.driving:not(.touch):not(.external) #radarMode{
+  left:calc(50% + 33vh);top:66%;bottom:auto;right:auto;width:49vh;height:32%;
+  clip-path:polygon(0 0,100% 12%,100% 100%,0 75%);
+}
+@media(min-width:790px) and (min-height:470px){
+  body.driving:not(.touch):not(.external) #driveKeys{
+    left:var(--left);bottom:var(--bottom);display:grid;
+    grid-template-columns:auto auto;gap:2px;
+  }
+  #driveKeys #truckViews{grid-row:2;grid-column:1}
+  #driveKeys #drop{grid-row:2;grid-column:2}
+  #driveKeys #brakeHelp{justify-self:end}
+}

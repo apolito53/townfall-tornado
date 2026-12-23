@@ -103,8 +103,16 @@ const check=()=>{
     click('exit');click('chaser');click('play');
     for(let i=0;i<240;i++)step();
     assert(state==='playing'&&rig&&inCab()&&s.time===0&&!record.length,'Cab waits for the driver');
-    assert(!$('cab').hidden&&!$('fieldUI').hidden&&!assisted,'Chase instruments active');
     render();
+    assert($('cab').hidden&&!$('fieldUI').hidden&&!assisted,'Cab instruments render in the 3D scene');
+    const driverEye=camera().eye;
+    orbit={yaw:Math.PI,tilt:0};
+    hud();render();
+    assert(camera().eye.every((x,i)=>x===driverEye[i])&&camera().aim[2]>driverEye[2]&&$('waypoint').hidden,
+      'Looking back through the pickup keeps the camera at the driver seat');
+    orbit={yaw:0,tilt:1.26};render();
+    assert(camera().aim[1]>driverEye[1]+90,'Look through the cab roof');
+    orbit=null;hud();
     click('pause');
     setOption('spaceAction','probe');setOption('steerAssist','off');
     click('resume');key('Space');step();lift('Space');
@@ -122,6 +130,7 @@ const check=()=>{
     assert(rig.brake&&rig.pedal===0,'Opposing pedals stop the truck');
     lift('ArrowUp');lift('ArrowDown');key('KeyD');step();
     assert(rig.steer>0&&record.at(-1)[4],'Directional input recorded with road assist');
+    render();
     click('pause');click('restart');
     key('KeyR');key('KeyX');key('KeyC');
     assert(velocity&&!rig.wiping&&outside&&!inCab(),'Doppler velocity, wipers and exterior view');

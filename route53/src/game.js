@@ -11,7 +11,7 @@ function townfall(){
   document.body.classList.toggle('touch',coarse);
   let rig=null,outside=false,watch=false,velocity=false;
   const inCab=()=>!!rig&&!outside&&!watch&&state!=='photo'&&state!=='compare';
-  const limitTilt=tilt=>clamp(tilt,inCab()?-.4:-.95,1.25);
+  const limitTilt=tilt=>clamp(tilt,inCab()?-.74:-.95,1.38);
   const stash=(key,val)=>{try{if(val===undefined)return localStorage.getItem('tf53.'+key); localStorage.setItem('tf53.'+key,val)}catch{}};
   const bind=(id,f)=>{
     const button=$(id);
@@ -316,7 +316,7 @@ function townfall(){
     const o={w,h,quality:1,flash:lightning(isMenu?(s.time+3)%14:s.time-strike),
       time:s.time,night:hour,rain:chase&&!$('minimal').checked?1.4:.72,
       pulses:$('minimal').checked?quietPulses:pulses,still:true,legacy:true,rig,
-      inside:inspection.inside,quiet:$('minimal').checked};
+      inside:inspection.inside,radar:rig&&cockpit.update(rig,velocity),quiet:$('minimal').checked};
     renderer.render(town,s,inspection.cam,o);
     original.width=w;original.height=h;
     original.getContext('2d',{alpha:false}).drawImage(display,0,0);
@@ -774,17 +774,20 @@ function townfall(){
     drop.disabled=!rig.remaining;
     drop.classList.toggle('now',ready);
     drop.querySelector('span').textContent=ready?'Drop now':rig.remaining?'Probe ×'+rig.remaining:'Empty';
-    // Keep the desktop shortcuts above the wheel when glancing down.
-    if(!coarse)$('driveKeys').style.transform=inCab()&&orbit?.tilt<0?'translateY('+orbit.tilt*40+'vh)':'';
+    if(!coarse){
+      const looking=!!(orbit?.yaw||orbit?.tilt);
+      $('driveKeys').hidden=looking;
+      $('radarMode').hidden=inCab()&&looking;
+    }
     const marker=$('waypoint');
     marker.hidden=transmit||watch||!!(orbit?.yaw||orbit?.tilt);
     if(!marker.hidden){
       const a=Math.atan2(goal.x-rig.x,rig.z-goal.z)-rig.heading;
       const d=Math.atan2(Math.sin(a),Math.cos(a));
-      const tan=Math.tan((innerWidth/innerHeight<.85?78:inCab()?60:59)*Math.PI/360);
+      const tan=Math.tan((inCab()?(innerWidth/innerHeight<.85?82:68):innerWidth/innerHeight<.85?78:59)*Math.PI/360);
       const offset=Math.tan(clamp(d,-1.52,1.52))*.5*innerHeight/innerWidth/tan;
       marker.style.left=clamp(50+offset*100,12,88)+'%';
-      marker.style.top=(inCab()?55:46)+'%';
+      marker.style.top=(inCab()?47:46)+'%';
       marker.classList.toggle('ready',ready);
       marker.querySelector('b').textContent=ready?'DROP':(Math.abs(offset)>.4?(d<0?'← LEFT ':'RIGHT → '):'')+Math.round(rig.distance)+' m';
     }
@@ -835,9 +838,9 @@ function townfall(){
     flash=lightning(inMenu?(time+3)%14:s.time-strike);
     const count=renderer.render(town,s,cam,{w,h,time,quality:save?1:quality,legacy:$('look').value==='original',
       still:save||state==='photo'||state==='paused'||state==='result',chase,blur:$('blur').checked&&!$('minimal').checked,
-      rig,inside:inCab(),quiet:$('minimal').checked,
+      rig,inside:inCab(),radar:rig&&cockpit.update(rig,velocity),quiet:$('minimal').checked,
       flash,night:exposure,rain:rig?1.05:chase&&!$('minimal').checked?1.4:.72,pulses:$('minimal').checked?quietPulses:pulses});
-    if(rig&&!$('cab').hidden)cockpit(rig,inCab(),velocity,$('minimal').checked,exposure,flash,hide,coarse,orbit?.tilt||0);
+    if(rig&&state!=='photo')cockpit.draw(rig,inCab(),velocity,hide);
     if(!$('perf').hidden)drawText('perf',Math.round(1/average)+' FPS  '+w+'×'+h+'  '+count+' instances  •  '+s.pool.filter(p=>p.alive).length+' / '+s.pool.length+' debris · '+(quality<.1?'Basic':$('look').value==='original'?'Original':quality>.57?'Cinematic + TAA':'Cinematic'));
     viewDirty=false;
   }

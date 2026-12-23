@@ -32,7 +32,7 @@ A probe slides with the truck’s momentum and takes 0.65 seconds to anchor. A s
 | Park or resume wipers | X | Automatic wipers |
 | Night / pause | N / Esc | Top controls |
 
-In the cab, exterior or Track view, drag in any direction to look around. Release to recenter. On a touchscreen you can keep one thumb on Gas while you look up at the funnel with the other.
+In the cab, exterior or Track view, drag in any direction to look around. Release to recenter. Look up through the panoramic roof, turn around to check the probes in the bed or look down at the wheel and radio. Press **H** to hide the HUD while keeping the physical instruments visible. On a touchscreen you can keep one thumb on Gas while you look up at the funnel with the other.
 
 The radar faces north. White marks the pickup. Amber marks a forecast crossing. The dashed track projects the storm’s motion. REF draws a simulated echo around the funnel. VEL measures the local wind along each pixel’s line of sight, with green approaching and red receding. The radar uses the game’s wind field. The radio and sensor displays are fictional.
 
@@ -77,7 +77,9 @@ Choose **Watch replay** from the Outbreak results to revisit the same damage fro
 
 - `src/driver.js` timestamps changes to keyboard and touch controls. Chaser records steering, throttle, handbrake, deployment and the active steering assist per tick. A replay uses the recorded inputs even if the player changes a setting.
 - `src/intercept.js` applies a time-varying forecast to the 60 Hz StormSim controller. The pickup, wind and independent probe samples run at the same fixed step. Cameras, wipers and radar display settings have no effect on scoring.
-- `src/truck.js` draws the pickup and probe models in the main depth, lighting and motion passes. `src/cockpit.js` draws the instruments and swept windshield at display resolution. Audio uses the existing Web Audio mixer with generated engine and equipment cues. The three WX transmissions in `src/radio.js` are synthetic Flite RMS voice clips. Regenerate them with `node tools/bake-radio.mjs` if FFmpeg with Flite is installed. Playback and ordinary builds need no FFmpeg installation.
+- `src/truck.js` anchors the camera, body and bed to the suspension. `src/coachwork.js`, `src/cabin.js` and `src/dashboard.js` build the meshes. `src/hands.js` solves both elbows from fixed shoulders and wheel-mounted grips.
+- `src/vehicle.js` renders the cab in the main depth and motion passes. The glass pass places rain on the panes and clears the swept arcs. The three mirrors sample one reduced-resolution rear view. `src/cluster.js` updates the instrument faces and `src/cockpit.js` supplies the radar texture and external HUD.
+- Audio uses the existing Web Audio mixer with generated engine and equipment cues. The three WX transmissions in `src/radio.js` are synthetic Flite RMS voice clips. Regenerate them with `node tools/bake-radio.mjs` if FFmpeg with Flite is installed. Playback and ordinary builds need no FFmpeg installation.
 
 - `src/world.js` produces seeded town data. `src/sim.js` advances it in fixed 1/60 second ticks with a spatial grid of structural targets, staged failures, traffic, 520 heavy debris slots and 1,280 smaller fragments. Gameplay uses arcade wind and collision rules.
 - `src/renderer.js` batches geometry into reusable typed arrays. A depth pass supplies directional shadows. The scene depth bounds the volumetric funnel in `src/storm.js`, with the sky and cloud deck in `src/sky.js`.
@@ -98,6 +100,7 @@ node build.mjs
 
 ## Verify
 
+- `node tools/test-cab.cjs` checks the mesh data, camera clearance, suspension transform and the steering grips from lock to lock.
 - `node tools/test-chaser.cjs` checks the drive, 75 mph threshold, separation, missed drops, timer, vehicle damage, steering, brake, reverse and deterministic replay. The in-browser checks also cover the camera, radar, wipers, single-release input and return to Outbreak.
 - After building, `node tools/check-touch.cjs` uses Playwright and Chromium to check mobile target sizes, simultaneous contacts, sliding, cancellation, Cruise and a full touch intercept with replay. Set `CHROMIUM_PATH` to use a local Chromium executable.
 

@@ -157,7 +157,7 @@ const makeRenderer = canvas => {
     uniform mat3 uRay;
     uniform sampler2D uScene,uDepth;
     uniform vec2 uRes;
-    uniform float uNear,uFar,uRain;
+    uniform float uNear,uFar,uRain,uInside;
     uniform vec4 uPulse[4];
     in vec2 uv;
     `+skyGLSL+'\n'+stormGLSL+`
@@ -269,7 +269,7 @@ const makeRenderer = canvas => {
         c=mix(c,v*v,plume.a);
       }else c=c*(1.-plume.a)+plume.rgb;
       vec2 sc=gl_FragCoord.xy/uRes.y;
-      if(uRain>0.1){
+      if(uRain>0.1&&(uInside<.5||d>2.)){
         float gain=uFilm>.5?.119+.51*sqrt(min(1.,c.g))+.17*uFlash:1.;
         c+=vec3(.63,.74,.86)*gain*uRain*(.086*drizzle(sc,164.,8.)+.061*drizzle(sc,278.,11.));
       }
@@ -471,8 +471,50 @@ const makeRenderer = canvas => {
     -dot(eye,right)*sx,-dot(eye,up)*sy,b-dot(eye,forward)*a,ortho?1:-dot(eye,forward)
   ]);
   const grass=makePrairie(gl,program),chaff=makeChaff(gl);
-  let bw=0,bh=0,lastTown=null,scenery=[];
+  let bw=0,bh=0,lastTown=null,scenery=[],vehicle=null,mirrors=null;
   const sunF=norm([.60,-.388,.695]),sunR=norm(cross(sunF,[0,1,0])),sunU=cross(sunR,sunF);
+  // One low-resolution rear camera feeds all three pieces of mirror glass.
+  // Draw from the tailgate to keep the bed out of the wide side-mirror view.
+  // Reuse the county geometry and storm shaders, without a second simulation,
+  // history buffer, shadow pass or post-processing chain.
+  function rearView(){
+    const w=320,h=128,raw=gl.createFramebuffer(),view=gl.createFramebuffer();
+    function target(fbo,unit,depth=false){
+      gl.bindFramebuffer(FB,fbo);const t=tex(unit,depth?gl.NEAREST:gl.LINEAR);
+      gl.texImage2D(T,0,depth?gl.DEPTH_COMPONENT24:gl.RGBA8,w,h,0,depth?DEP:gl.RGBA,depth?gl.UNSIGNED_INT:U8,null);
+      gl.framebufferTexture2D(FB,depth?gl.DEPTH_ATTACHMENT:gl.COLOR_ATTACHMENT0,T,t,0);
+    }
+    target(raw,20);target(raw,21,true);target(view,22);
+    let last=null;
+    return (opts,bind,sun)=>{
+      const {rig,time,night,flash}=opts;
+      if(!opts.inside)return;
+      if(last&&last.rig===rig&&time>=last.time&&time-last.time<(opts.quality>.25?.078:.15)
+        &&Math.abs(last.night-night)<.1&&Math.abs(last.flash-flash)<.2)return;
+      last={rig,time,night,flash};
+      const c=Math.cos(rig.heading),s=Math.sin(rig.heading),back=[-s,0,c],right=[c,0,s];
+      const eye=[rig.x-3.15*s,1.92,rig.z+3.15*c];
+      const near=.23,far=6000;
+      const mat=vp(eye,right,[0,1,0],back,1/.78,1/.312,(far+near)/(far-near),-2*far*near/(far-near));
+      function rearUniforms(shader){
+        const l=bind(shader);
+        gl.uniform3fv(l.uEye,eye);gl.uniform2f(l.uRes,w,h);
+        gl.uniform1f(l.uQuality,0);gl.uniform1f(l.uFilm,0);
+        return l;
+      }
+      gl.bindFramebuffer(FB,raw);gl.viewport(0,0,w,h);gl.clear(gl.COLOR_BUFFER_BIT|gl.DEPTH_BUFFER_BIT);
+      const surface=rearUniforms(opaque);
+      gl.uniformMatrix4fv(surface.uVP,false,mat);gl.uniformMatrix4fv(surface.uSun,false,sun);
+      batches(false);
+      gl.bindFramebuffer(FB,view);gl.disable(gl.DEPTH_TEST);
+      const l=rearUniforms(resolve);
+      gl.uniform1f(l.uNear,near);gl.uniform1f(l.uInside,0);gl.uniform1f(l.uRain,0);
+      gl.uniformMatrix3fv(l.uRay,false,[c*.78,0,s*.78,0,.312,0,...back]);
+      gl.uniform1i(l.uScene,20);gl.uniform1i(l.uDepth,21);
+      gl.uniform4fv(l['uPulse[0]'],opts.pulses);gl.drawArrays(gl.TRIANGLES,0,3);
+      gl.enable(gl.DEPTH_TEST);
+    };
+  }
   function render(town,s,cam,opts){
     const {eye,aim,fov}=cam, {w,h,flash,time,quality:q,rain,pulses}=opts;
     film=!opts.legacy&&q>.06;
@@ -480,7 +522,7 @@ const makeRenderer = canvas => {
     if(bw!==w||bh!==h||allocatedHDR!==(film&&hdr)||temporal!==hasMotion){resize(w,h);bw=w;bh=h}
     const fwd=norm(minus(aim,eye)),right=norm(cross(fwd,[0,1,0])),up=cross(right,fwd);
     const ty=Math.tan(fov*Math.PI/360),tx=ty*w/h;
-    const near=eye[1]<6?.2:Math.min(3,eye[1]*.018+.32),far=6000;
+    const near=opts.inside?.085:eye[1]<6?.2:Math.min(3,eye[1]*.018+.32),far=6000;
     const matrix=vp(eye,right,up,fwd,1/tx,1/ty,(far+near)/(far-near),-2*far*near/(far-near));
     const ray=new Float32Array([...right.map(x=>x*tx),...up.map(x=>x*ty),...fwd]);
     // Subpixel offsets must be applied to the view rays as well as geometry.
@@ -488,7 +530,7 @@ const makeRenderer = canvas => {
     const dt=prev?time-prev.time:0;
     const reuse=!!(prev&&temporal&&prev.sim===s&&dt>=0&&dt<=.115&&Math.abs(flash-prev.flash)<.16
       &&Math.abs((opts.night||0)-prev.night)<.095&&dot(prev.fwd,fwd)>.984
-      &&Math.abs(prev.fov-fov)<3&&Math.hypot(...minus(eye,prev.eye))<26&&prev.chase===opts.chase);
+      &&Math.abs(prev.fov-fov)<3&&Math.hypot(...minus(eye,prev.eye))<26&&prev.chase===opts.chase&&prev.inside===opts.inside);
     if(!reuse)seq=0;
     const phase=seq++%8;
     const jx=reuse?([0,-.25,.25,-.375,.125,-.125,.375,-.4375][phase])*2/w:0;
@@ -509,6 +551,7 @@ const makeRenderer = canvas => {
     for(let x=-5600;x<=5600;x+=800)for(let z=-5600;z<=5600;z+=800)
       put('plane',x,0,z,800,1,800,0,0,0,0,-1);
     const drawRange= q<.25?770:q<.6?1110:1550;
+    const rearX=opts.inside?-Math.sin(opts.rig.heading):0,rearZ=opts.inside?Math.cos(opts.rig.heading):0;
     function visible(x,z,r=2,object){
       // A swinging boom can sit inside a roadside crown. Cull foliage
       // intersecting the close camera or the short boom back to the bed.
@@ -519,6 +562,7 @@ const makeRenderer = canvas => {
         if(miss<(object.r*.97+.39)**2)return false;
       }
       const dx=x-eye[0],dz=z-eye[2],dist2=dx*dx+dz*dz;
+      if(opts.inside&&dist2<(240+r)**2&&Math.abs(dx*rearZ-dz*rearX)<.78*(dx*rearX+dz*rearZ)+2*r)return true;
       if(dist2>(drawRange+r)*(drawRange+r)&&r<9)return false;
       const ahead=dx*fwd[0]+dz*fwd[2]-eye[1]*fwd[1];
       return Math.abs(dx*right[0]+dz*right[2])<=Math.max(0,ahead)*tx+2*r+60 && ahead>-r-60 || Math.abs(s.x-x)<span&&Math.abs(s.z-z)<span;
@@ -529,7 +573,7 @@ const makeRenderer = canvas => {
     const detailSq=(135+175*q)**2;
     s.draw(put,visible,(x,z)=>(x-eye[0])**2+(z-eye[2])**2<detailSq);
     powerLines(s,eye,visible,q);
-    if(opts.rig)drawRig(put,opts.rig,opts.inside,opts.quiet);
+    if(opts.rig)drawRig(put,opts.rig,opts.quiet);
     upload();
     if(dirty){
       gl.activeTexture(gl.TEXTURE1);gl.bindTexture(T,scarMap);gl.texImage2D(T,0,gl.RGBA,gl.RGBA,U8,scars);dirty=false;
@@ -553,22 +597,33 @@ const makeRenderer = canvas => {
       const l=bind(sunDepth);gl.uniformMatrix4fv(l.uVP,false,sun);
       gl.enable(gl.POLYGON_OFFSET_FILL);gl.polygonOffset(1.3,1);batches(true);gl.disable(gl.POLYGON_OFFSET_FILL);
     }
+    if(opts.rig){
+      mirrors??=rearView();
+      mirrors(opts,bind,sun);
+    }
     gl.bindFramebuffer(FB,mainFb);gl.viewport(0,0,w,h);
     if(temporal)gl.drawBuffers([gl.COLOR_ATTACHMENT0,gl.COLOR_ATTACHMENT1]);
     gl.clear(gl.COLOR_BUFFER_BIT|gl.DEPTH_BUFFER_BIT);
     const l=bind(opaque);gl.uniformMatrix4fv(l.uVP,false,matrix);gl.uniformMatrix4fv(l.uSun,false,sun);batches(false);
+    let glass;
+    if(opts.rig){
+      vehicle??=makeVehicle(gl,program,tex,common);
+      glass=vehicle(opts,matrix,bind,reuse);
+    }
     if(temporal)gl.drawBuffers([gl.COLOR_ATTACHMENT0]);
     grass(town,s,matrix,sun,eye,opts,film,hdr);
     chaff(matrix,s,q,flash,film,hdr,opts.night||0);
     gl.bindFramebuffer(FB,null);gl.disable(gl.DEPTH_TEST);
     if(q>.06)optics.begin(w,h,film,temporal);
     const u=bind(resolve);
+    gl.uniform1f(u.uInside,opts.inside?1:0);
     gl.uniformMatrix3fv(u.uRay,false,ray);
     gl.uniform2f(u.uRes,w,h);
     gl.uniform4fv(u["uPulse[0]"],pulses);
     gl.drawArrays(gl.TRIANGLES,0,3);
+    if(glass)glass();
     if(q>.06)optics.end(bind,ray,{film,temporal,reuse,dt,jx,jy,dJx,dJy,blur:opts.blur!==false});
-    prev=temporal?{matrix,jx,jy,time,flash,sim:s,fov,eye:eye.slice(),fwd,night:opts.night||0,chase:opts.chase}:null;
+    prev=temporal?{matrix,jx,jy,time,flash,sim:s,fov,eye:eye.slice(),fwd,night:opts.night||0,chase:opts.chase,inside:opts.inside}:null;
     return all.reduce((a,m)=>a+m.count,0);
   }
   return {render,track,clear};
