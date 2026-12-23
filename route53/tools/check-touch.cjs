@@ -13,6 +13,11 @@ const hook=()=>{
     const {eye,aim}=camera();
     return Math.atan2(aim[0]-eye[0],eye[2]-aim[2]);
   };
+  window.elevation=()=>{
+    const {eye,aim}=camera();
+    return Math.atan2(aim[1]-eye[1],Math.hypot(aim[0]-eye[0],aim[2]-eye[2]));
+  };
+  window.viewEye=()=>camera().eye;
   window.advance=n=>{
     if(state==='paused'&&pausedFrom==='playing'&&n===-1)resume();
     for(let i=0;i<n&&state==='playing';i++)step();
@@ -65,28 +70,63 @@ async function test(browser){
   const upSecond=id=>control.send('Input.dispatchTouchEvent',{type:'touchEnd',touchPoints:[{...positions[id],id:2}]});
   // Use both input devices on the same touch-capable page.
   const bearing=()=>page.evaluate(()=>window.bearing());
-  Object.assign(positions,{center:{x:195,y:400},east:{x:275,y:400},west:{x:115,y:400}});
+  const elevation=()=>page.evaluate(()=>window.elevation());
+  const eye=()=>page.evaluate(()=>window.viewEye());
+  Object.assign(positions,{center:{x:195,y:400},east:{x:275,y:400},west:{x:115,y:400},
+    above:{x:195,y:320},below:{x:195,y:480},diagonal:{x:275,y:480}});
   for(const view of ['cab','exterior','track']){
     if(view==='exterior')await tap('cabView');
     if(view==='track')await tap('trackCell');
-    const start=await bearing();
-    await down('center');await move('east');
+    const start=await bearing(),level=await elevation(),origin=await eye();
+    await down('center');await move('below');
+    assert.ok(await elevation()>level+.2,view+' swipe down reveals sky');
+    assert.equal(await bearing(),start,view+' straight swipe preserves heading');
+    await move('above');
+    assert.ok(await elevation()<level-.2,view+' swipe up reveals ground');
+    await move('east');
     assert.ok(await bearing()<start,view+' right swipe pulls the scenery right');
     await move('west');
     assert.ok(await bearing()>start,view+' left swipe pulls the scenery left');
     await touch('touchCancel');
     assert.equal(await bearing(),start,view+' touch cancellation restores the view');
+    assert.equal(await elevation(),level,view+' touch cancellation restores elevation');
     await page.mouse.move(195,400);await page.mouse.down();
+    await page.mouse.move(195,320);
+    assert.ok(await elevation()>level+.2,view+' mouse up looks up');
+    assert.equal(await bearing(),start,view+' vertical mouse drag preserves heading');
+    await page.mouse.move(195,480);
+    assert.ok(await elevation()<level-.2,view+' mouse down looks down');
+    await page.mouse.move(275,320);
+    assert.ok(await bearing()>start&&await elevation()>level,view+' diagonal mouse drag');
+    if(view==='cab')assert.deepEqual(await eye(),origin,'Free look keeps the driver seated');
     await page.mouse.move(275,400);
     assert.ok(await bearing()>start,view+' mouse right looks right');
     await page.mouse.move(115,400);
     assert.ok(await bearing()<start,view+' mouse left looks left');
     await page.mouse.up();
     assert.equal(await bearing(),start,view+' mouse release restores the view');
+    assert.equal(await elevation(),level,view+' mouse release restores elevation');
   }
   await tap('cabView');
+  const seated=await eye(),forward=await elevation();
+  await page.mouse.move(195,400);await page.mouse.down();
+  await page.mouse.move(195,690);
+  const lowest=await elevation();
+  await page.mouse.move(195,790);
+  assert.equal(await elevation(),lowest,'Cab stops at the dashboard');
+  await page.mouse.move(195,780);
+  assert.ok(await elevation()>lowest,'Looking back up responds immediately at the limit');
+  await page.keyboard.down('q');await page.mouse.move(195,820);
+  assert.ok(await elevation()<lowest,'Track can look down farther than the cab');
+  await page.keyboard.up('q');
+  assert.deepEqual(await eye(),seated);
+  assert.equal(await elevation(),lowest,'Releasing Track mid-drag respects the cab limit');
+  await page.mouse.move(195,1);
+  assert.ok(await elevation()>forward+1&&await elevation()<Math.PI/2,'Looking up stops before vertical');
+  await page.mouse.up();
+  assert.equal(await elevation(),forward);
   assert.equal((await advance()).runTick,0);
-  console.log('PASS  Independent mouse and finger directions in cab, exterior and storm tracking');
+  console.log('PASS  Horizontal, vertical and diagonal free look in cab, exterior and storm tracking');
   await down('gasPedal');
   assert.ok((await advance(210)).speed>10);
   await down('gasPedal','turnLeft');
@@ -110,10 +150,11 @@ async function test(browser){
   assert.ok((await advance()).brake);
   await up();
   await down('gasPedal');
-  const ahead=await bearing();
-  await down('gasPedal','center');await move('gasPedal','east');
-  assert.ok(await bearing()<ahead,'Free look while holding Gas');
-  await upSecond('east');
+  const ahead=await bearing(),level=await elevation();
+  await down('gasPedal','center');await move('gasPedal','diagonal');
+  assert.ok(await bearing()<ahead&&await elevation()>level,'Diagonal free look while holding Gas');
+  await upSecond('diagonal');
+  assert.equal(await elevation(),level,'Second finger release restores elevation');
   assert.ok((await bearing())===ahead&&(await advance()).pedal===1,'Releasing the camera keeps Gas held');
   await down('gasPedal','trackCell');await upSecond('trackCell');
   const track=await advance();

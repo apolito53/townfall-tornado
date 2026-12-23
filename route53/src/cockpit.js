@@ -239,7 +239,7 @@ function makeCockpit(canvas,touchRadar){
     type('TRUCK '+Math.ceil(car.health)+'%',x+w*.435,y+h*.346,size,car.health<32?'#ff855f':mint,'left');
     type('WIND '+Math.round(car.air.wind),x+w*.435,y+h*.694,size,amber,'left');
   }
-  return function draw(car,inside,velocity,quiet,night,flash,hide,coarse){
+  return function draw(car,inside,velocity,quiet,night,flash,hide,coarse,tilt=0){
     const ratio=Math.min(1.5,devicePixelRatio||1);
     W=innerWidth;H=innerHeight;
     const compact=W<790||H<470||coarse;
@@ -248,9 +248,14 @@ function makeCockpit(canvas,touchRadar){
     }
     g.setTransform(ratio,0,0,ratio,0,0);g.clearRect(0,0,W,H);
     if(inside){
+      // Looking down reveals the gauges. Keep the radar and touch targets fixed.
+      const rise=Math.max(0,-tilt)*H*.4;
+      g.save();g.translate(0,-rise);
+      if(rise){g.fillStyle='#080a0e';g.fillRect(0,H-1,W,rise+1)}
       glass(car,night,quiet);
       if(!compact)dashboard(car,night,flash);
-      else box(-5,H*.792,W+10,H*.24,8,grad(0,.79*H,0,H,'#514f49','#131b23','#090e15'));
+      else box(-5,H*.792,W+10,H*.24+rise,8,grad(0,.79*H,0,H+rise,'#514f49','#131b23','#090e15'));
+      g.restore();
     }
     if(hide)return;
     if(prev!==car||car.s.time-lastScan>.108||velocity!==lastMode){

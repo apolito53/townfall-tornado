@@ -1,15 +1,22 @@
 // The hood in the driver's view, the exterior body and the instruments in
 // the bed share a chassis transform. Local -Z is the front of the truck.
-function truckView(car,external,watch,angle,quiet,portrait){
+function truckView(car,external,watch,angle,quiet,portrait,tilt=0){
   const {s,x,z,heading:h}=car;
   const sx=Math.sin(h),cz=Math.cos(h),bump=quiet?0:car.chassis+car.shock*.06*Math.sin(s.time*67);
   const pitch=quiet?0:car.pitch;
-  if(!external&&!watch&&!angle){
-    const eye=[x-.37*cz+.14*sx,1.89+bump,z-.37*sx-.14*cz];
-    return {eye,aim:[eye[0]+sx*90,eye[1]+90*(.071+pitch),eye[2]-cz*90],fov:portrait?78:60};
-  }
   const a=(watch?Math.atan2(s.x-x,z-s.z):h)+angle;
-  const dx=Math.sin(a),dz=-Math.cos(a),dist=portrait?12.4:9.6;
+  const dx=Math.sin(a),dz=-Math.cos(a);
+  if(!external&&!watch){
+    const eye=[x-.37*cz+.14*sx,1.89+bump,z-.37*sx-.14*cz];
+    const slope=Math.tan(Math.atan(.071+pitch)+tilt);
+    return {eye,aim:[eye[0]+dx*90,eye[1]+90*slope,eye[2]+dz*90],fov:portrait?78:60};
+  }
+  // Swing above the truck when looking down. Keep the boom clear of
+  // the road when looking up into the storm.
+  const range=portrait?12.4:9.6,height=watch?3.38:4.3;
+  const down=Math.max(0,-tilt),pivot=1.6;
+  const dist=range*Math.cos(down)-(height-pivot)*Math.sin(down);
+  const rise=range*Math.sin(down)+(height-pivot)*(Math.cos(down)-1);
   // Pull the camera up when the boom passes through a building.
   let lift=0;
   for(const o of car.solids){
@@ -18,9 +25,11 @@ function truckView(car,external,watch,angle,quiet,portrait){
     if(along<0||along>dist+o.r||Math.abs(u*dz-v*dx)>o.r+1)continue;
     lift=Math.max(lift,Math.min(22,o.height+1));
   }
-  const height=watch?3.38:4.3;
-  return {eye:[x-dist*dx,height+bump+lift,z-dist*dz],
-    aim:[x+15*dx,(watch?6.1:1.55)+lift*.21,z+15*dz],fov:portrait?78:59};
+  const baseY=height+bump+lift,eyeY=baseY+rise;
+  const level=Math.atan2((watch?6.1:1.55)+lift*.21-baseY,range+15);
+  const elevation=Math.max(-1.39,Math.min(1.39,level+tilt));
+  return {eye:[x-dist*dx,eyeY,z-dist*dz],
+    aim:[x+15*dx,eyeY+(dist+15)*Math.tan(elevation),z+15*dz],fov:portrait?78:59};
 }
 function drawRig(put,car,inside,quiet){
   const {s,heading:h,x,z}=car;
@@ -43,7 +52,12 @@ function drawRig(put,car,inside,quiet){
     box(i*.687,1.41,-1.98,.025,.009,1.62,ivory);
     box(i*.946,1.449,-2.61,.125,.04,.086,0xffb544,9,.85);
   }
-  if(!inside){
+  if(inside){
+    // The cowl fills the space between the windshield and the hood.
+    box(0,1.315,-.88,2.18,.185,.62,black);
+    box(0,1.417,-1.113,2.165,.031,.065,rubber);
+    for(let j=0;j<4;j++)box(0,1.41,-1.035+j*.055,1.95,.013,.025,rubber);
+  }else{
     box(0,.57,0,1.94,.35,5.54,black);
     box(0,.98,0,2.23,.65,5.64,orange,11);
     box(0,1.2,.09,2.24,.134,5.39,ivory,11);

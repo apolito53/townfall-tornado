@@ -9,8 +9,9 @@ function townfall(){
   const town=makeTown(53), renderer=makeRenderer(display), audio=new StormAudio();
   const cockpit=makeCockpit($('cab'),coarse?$('radarMode'):null),originalMode=$('modeInfo').textContent;
   document.body.classList.toggle('touch',coarse);
-  let rig=null,outside=false,watch=false,velocity=false,lookAround=0;
-  const inCab=()=>!!rig&&!outside&&!watch&&!lookAround&&state!=='photo'&&state!=='compare';
+  let rig=null,outside=false,watch=false,velocity=false;
+  const inCab=()=>!!rig&&!outside&&!watch&&state!=='photo'&&state!=='compare';
+  const limitTilt=tilt=>clamp(tilt,inCab()?-.4:-.95,1.25);
   const stash=(key,val)=>{try{if(val===undefined)return localStorage.getItem('tf53.'+key); localStorage.setItem('tf53.'+key,val)}catch{}};
   const bind=(id,f)=>{
     const button=$(id);
@@ -118,7 +119,7 @@ function townfall(){
     sound();launchCursor();
   }
   function reset(level){
-    rig=null;outside=watch=velocity=false;lookAround=0;
+    rig=null;outside=watch=velocity=false;orbit=null;
     previousView=null;s=new StormSim(town);s.setLevel(level);
     yaw=0;chase=false;eye=null;camTime=0;shot=0;hide=false;playback=false;
     renderer.clear();trace.length=0;nextMap=0;runTick=0;assisted=false;
@@ -168,7 +169,7 @@ function townfall(){
   }
   function toggleCamera(){
     if(state!=='playing')return;
-    if(rig){outside=!outside;watch=false;lookAround=0;syncTruck();return}
+    if(rig){outside=!outside;watch=false;orbit=null;syncTruck();return}
     chase=!chase;syncCamera();
     if(chase)toast(playback?'Roadside replay':$('follow').checked?'Auto chase · steer to override':'Chaser • north is up',1.7,2);
   }
@@ -192,7 +193,7 @@ function townfall(){
     $('editLevel').hidden=menu||mode!=='roam';
     const driving=mode==='chaser';
     drawText('title',driving?(menu?'Chaser controls':'Chase paused'):menu?'Storm controls':'Storm paused');
-    drawText('tips',driving?(coarse?'Steer with the arrows. Hold Gas or tap Cruise to keep accelerating. Brake cancels Cruise. Hold Brake to reverse or (P) to stop. Tap Probe or slide up from Gas to drop one. Tap Track to watch the storm. Tap the radar to switch views. ':'Tap to correct your heading, hold to turn. Hold Q to watch the storm or drag to look around. ')+
+    drawText('tips',driving?(coarse?'Steer with the arrows. Hold Gas or tap Cruise to accelerate. Brake cancels Cruise. Hold Brake to reverse or (P) to stop. Tap Probe or slide up from Gas to drop one. Tap Track to watch the storm. Drag the scenery down to look up. Tap the radar to switch views. ':'Tap to correct your heading, hold to turn. Hold Q to watch the storm. Drag to look around. Drag up to see the sky. ')+
       'Road assist straightens small corrections on pavement. Drop at the green diamond, record 75+ mph for two seconds and get 245 m clear.':stormTips);
     drawText('eyebrow',menu?'Prairie County':(playback?'Replay':mode==='roam'?'Free roam':'Outbreak')+' / '+money(s.score));
     if(driving)drawText('eyebrow',menu?'Prairie County':(playback?'Replay':'Unit 53')+' / '+fmtTime(Math.max(0,90-Math.floor(s.time))));
@@ -301,7 +302,7 @@ function townfall(){
     }
     if(!['menu','playing','photo'].includes(state))return;
     const cam=state==='photo'?shotView():state==='playing'&&previousView?previousView:camera();
-    inspection={from:state,cam,perf:$('perf').hidden};
+    inspection={from:state,cam,inside:inCab(),perf:$('perf').hidden};
     wipe(50);
     screen('compare');
     handle.focus({preventScroll:true});
@@ -315,7 +316,7 @@ function townfall(){
     const o={w,h,quality:1,flash:lightning(isMenu?(s.time+3)%14:s.time-strike),
       time:s.time,night:hour,rain:chase&&!$('minimal').checked?1.4:.72,
       pulses:$('minimal').checked?quietPulses:pulses,still:true,legacy:true,rig,
-      inside:rig&&inspection.from==='playing'&&!outside&&!watch,quiet:$('minimal').checked};
+      inside:inspection.inside,quiet:$('minimal').checked};
     renderer.render(town,s,inspection.cam,o);
     original.width=w;original.height=h;
     original.getContext('2d',{alpha:false}).drawImage(display,0,0);
@@ -335,7 +336,7 @@ function townfall(){
   function release(){
     keys.clear();joystick=orbit=null;press=clickBurst=false;
     driver.reset();
-    lookAround=0;if(rig){watch=false;syncTruck()}
+    if(rig){watch=false;syncTruck()}
     $('nub').style.transform='none';
   }
   function stick(e){
@@ -356,9 +357,11 @@ function townfall(){
     if(rig&&orbit?.id===e.pointerId){
       // Mouse turns the camera. A finger drags the scenery beneath it.
       // Use the active pointer, since a touchscreen can also have a mouse.
-      const dx=e.clientX-orbit.x;
-      lookAround+=(e.pointerType==='touch'?-dx:dx)*.006;
-      orbit.x=e.clientX;return;
+      const touch=e.pointerType==='touch',sign=touch?-1:1;
+      const sensitivity=touch?clamp(2.7/innerHeight,.005,.0085):.005;
+      orbit.yaw+=sign*(e.clientX-orbit.x)*.006;
+      orbit.tilt=limitTilt(orbit.tilt+sign*(orbit.y-e.clientY)*sensitivity);
+      orbit.x=e.clientX;orbit.y=e.clientY;return;
     }
     if(joystick?.id===e.pointerId){
       const j=joystick, x=e.clientX-j.x,y=e.clientY-j.y;
@@ -377,15 +380,15 @@ function townfall(){
       display.setPointerCapture(e.pointerId);
       orbit={id:e.pointerId,x:e.clientX,y:e.clientY};return;
     }
-    if(state!=='playing')return;
+    if(state!=='playing'||(rig&&orbit))return;
     display.setPointerCapture(e.pointerId);
-    if(rig||e.button===2||joystick)orbit={id:e.pointerId,x:e.clientX,y:e.clientY};
+    if(rig||e.button===2||joystick)orbit={id:e.pointerId,x:e.clientX,y:e.clientY,yaw:0,tilt:0};
     else stick(e);
   };
   display.onpointermove=drag;
   display.onlostpointercapture=display.onpointercancel=display.onpointerup=e=>{
     if(joystick?.id===e.pointerId){joystick=null;$('nub').style.transform='none'}
-    if(orbit?.id===e.pointerId){orbit=null;lookAround=0}
+    if(orbit?.id===e.pointerId)orbit=null;
   };
   display.onwheel=e=>{
     if(state==='photo'){
@@ -636,7 +639,7 @@ function townfall(){
       const ratio=clamp(innerWidth/innerHeight,.85,2.55);
       return {eye:[-40+pan*.63,2.18,518+pan*4.5],aim:[-40-15.85*ratio,18,438],fov:61};
     }
-    if(rig)return truckView(rig,outside,watch,lookAround,$('minimal').checked,portrait);
+    if(rig)return truckView(rig,outside,watch,orbit?.yaw||0,$('minimal').checked,portrait,orbit?.tilt||0);
     const r=s.radius;
     const shake=$('minimal').checked?0:shudder;
     if(chase){
@@ -725,6 +728,8 @@ function townfall(){
     }
   }
   function syncTruck(){
+    // Releasing Track mid-drag can bring the camera back into the cab.
+    if(orbit?.tilt)orbit.tilt=limitTilt(orbit.tilt);
     document.body.classList.toggle('external',outside||watch);
     $('cabView').querySelector('span').textContent=outside?'Cab':'Exterior';
     $('trackCell').setAttribute('aria-pressed',watch);
@@ -769,8 +774,10 @@ function townfall(){
     drop.disabled=!rig.remaining;
     drop.classList.toggle('now',ready);
     drop.querySelector('span').textContent=ready?'Drop now':rig.remaining?'Probe ×'+rig.remaining:'Empty';
+    // Keep the desktop shortcuts above the wheel when glancing down.
+    if(!coarse)$('driveKeys').style.transform=inCab()&&orbit?.tilt<0?'translateY('+orbit.tilt*40+'vh)':'';
     const marker=$('waypoint');
-    marker.hidden=transmit||watch||!!lookAround;
+    marker.hidden=transmit||watch||!!(orbit?.yaw||orbit?.tilt);
     if(!marker.hidden){
       const a=Math.atan2(goal.x-rig.x,rig.z-goal.z)-rig.heading;
       const d=Math.atan2(Math.sin(a),Math.cos(a));
@@ -830,7 +837,7 @@ function townfall(){
       still:save||state==='photo'||state==='paused'||state==='result',chase,blur:$('blur').checked&&!$('minimal').checked,
       rig,inside:inCab(),quiet:$('minimal').checked,
       flash,night:exposure,rain:rig?1.05:chase&&!$('minimal').checked?1.4:.72,pulses:$('minimal').checked?quietPulses:pulses});
-    if(rig&&!$('cab').hidden)cockpit(rig,inCab(),velocity,$('minimal').checked,exposure,flash,hide,coarse);
+    if(rig&&!$('cab').hidden)cockpit(rig,inCab(),velocity,$('minimal').checked,exposure,flash,hide,coarse,orbit?.tilt||0);
     if(!$('perf').hidden)drawText('perf',Math.round(1/average)+' FPS  '+w+'×'+h+'  '+count+' instances  •  '+s.pool.filter(p=>p.alive).length+' / '+s.pool.length+' debris · '+(quality<.1?'Basic':$('look').value==='original'?'Original':quality>.57?'Cinematic + TAA':'Cinematic'));
     viewDirty=false;
   }

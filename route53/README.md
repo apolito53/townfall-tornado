@@ -27,10 +27,12 @@ A probe slides with the truck’s momentum and takes 0.65 seconds to anchor. A s
 | Release one probe | E | Tap Probe or slide up from Gas |
 | Cab or exterior | C | Exterior / Cab |
 | Look toward the storm | Hold Q or toggle Track | Track |
-| Look around | Drag right to look right | Swipe right to pull the scenery right |
+| Look around | Drag toward the view you want | Drag the scenery. Swipe down to look up. |
 | Radar mode | R | Tap the radar |
 | Park or resume wipers | X | Automatic wipers |
 | Night / pause | N / Esc | Top controls |
+
+In the cab, exterior or Track view, drag in any direction to look around. Release to recenter. On a touchscreen you can keep one thumb on Gas while you look up at the funnel with the other.
 
 The radar faces north. White marks the pickup. Amber marks a forecast crossing. The dashed track projects the storm’s motion. REF draws a simulated echo around the funnel. VEL measures the local wind along each pixel’s line of sight, with green approaching and red receding. The radar uses the game’s wind field. The radio and sensor displays are fictional.
 

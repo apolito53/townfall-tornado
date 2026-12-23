@@ -32,8 +32,9 @@ assert.ok(a.s.stats.buildings>0&&a.s.stats.cars>0);
 const b=make();
 for(const [i,input] of inputs.entries()){
   if(i%41===0){
-    const cam=truckView(b,i%2===0,i%3===0,0,false,false);
+    const cam=truckView(b,i%2===0,i%3===0,Math.sin(i)*3,false,i%5===0,i%4<2?1.25:-.95);
     assert.ok(cam.eye.concat(cam.aim).every(Number.isFinite));
+    assert.ok(cam.eye[1]>0,'Free look stays above ground');
     drawRig((shape,...part)=>assert.ok(part.slice(0,11).every(Number.isFinite)),b,i%2===0,false);
     b.wiping=!b.wiping;
   }
