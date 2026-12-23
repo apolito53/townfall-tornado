@@ -445,7 +445,7 @@ const StormSim = (() => {
       for(let i=0;i<this.objects.length;i++){
         const o=this.objects[i];
         if(o.destroyed && !o.structural) continue;
-        if(visible && !visible(o.x,o.z,o.r+o.height)) continue;
+        if(visible && !visible(o.x,o.z,o.r+o.height,o)) continue;
         const lx=o.leanX,lz=o.leanZ,dx=o.x-o.x0,dz=o.z-o.z0;
         const bend=lx || lz;
         const shift=1-Math.min(.22,(lx*lx+lz*lz)*.5);

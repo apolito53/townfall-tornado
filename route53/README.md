@@ -6,6 +6,30 @@ Steer a tornado from Red Barn into the heart of Prairie County. Roofs peel off, 
 
 From this directory, run `node build.mjs` with Node 18 or newer. Open `dist/index.html` in a WebGL 2 browser with hardware acceleration enabled. The HTML file contains the whole game. It works offline and needs no package install.
 
+## Chaser · Maple Grove
+
+Select **Chaser** on the title screen or open the game with `#chaser` at the end of the URL. For a standalone copy that opens with Chaser selected, run `node build.mjs --chaser`. The normal build still opens on Outbreak.
+
+Drive the orange pickup north from the fields on Route 53. You have three probes and 90 seconds. The clock waits for your first throttle or deployment input. For a first run, hold W, pass the gas station and release a probe as the diamond turns green. Keep going to put distance between you and the storm. Hold Q for a look back.
+
+A probe slides with the truck’s momentum and takes 0.65 seconds to anchor. A single probe needs a total of two seconds at 75 mph or higher. Get the truck at least 245 metres from the funnel with that data and some health left to finish. Your best wind reading on a successful run is saved separately. A late arrival can put the truck directly in the core. Watch your crosswind, avoid flying debris and use a later crossing if needed.
+
+| Action | Keyboard | Touch |
+| --- | --- | --- |
+| Drive, brake or reverse | W / S or up / down | Stick up / down |
+| Steer | A / D or left / right | Stick left / right |
+| Handbrake | Shift | Brake with the stick |
+| Release one probe | Space | Probe |
+| Cab or exterior | C | Exterior / Cab |
+| Look toward the storm | Hold Q or toggle Track | Track |
+| Radar mode | R | Tap the radar |
+| Park or resume wipers | X | Automatic wipers |
+| Night / pause | N / Esc | Top controls |
+
+The radar faces north. White marks the pickup. Amber marks a forecast crossing. The dashed track projects the storm’s motion. REF draws a simulated echo around the funnel. VEL measures the local wind along each pixel’s line of sight, with green approaching and red receding. The radar uses the game’s wind field. The radio and sensor displays are fictional.
+
+This first mission uses a repeatable track through the existing county. The northbound lane is reserved for the pickup. Oncoming and cross traffic continue through the intersection. Grass reduces grip. The truck has arcade handling and simplified collision volumes. The post-run map shows the truck in teal and the storm in orange. Watch replay to change view or lighting during the same intercept.
+
 ## Compare graphics
 
 Choose **Compare graphics** on the title screen or press **B** during a run. Drag the divider with a mouse or finger. Left and right arrows move it, and Home and End show either whole image. Press N to change lighting. B or Escape returns to the same view and simulation step. The comparison renders each side once at the same resolution and holds them still. It excludes camera jitter and motion blur. Use the Rendering selector in settings to try each version in motion.
@@ -43,6 +67,9 @@ Choose **Watch replay** from the Outbreak results to revisit the same damage fro
 
 ## Implementation
 
+- `src/intercept.js` applies a time-varying forecast to the 60 Hz StormSim controller. The pickup, wind and independent probe samples run at the same fixed step. Chaser records throttle, steering, brake and deployment. Cameras, wipers and radar display settings have no effect on scoring.
+- `src/truck.js` draws the pickup and probe models in the main depth, lighting and motion passes. `src/cockpit.js` draws the instruments and swept windshield at display resolution. Audio uses the existing Web Audio mixer with generated engine and equipment cues. The three WX transmissions in `src/radio.js` are synthetic Flite RMS voice clips. Regenerate them with `node tools/bake-radio.mjs` if FFmpeg with Flite is installed. Playback and ordinary builds need no FFmpeg installation.
+
 - `src/world.js` produces seeded town data. `src/sim.js` advances it in fixed 1/60 second ticks with a spatial grid of structural targets, staged failures, traffic, 520 heavy debris slots and 1,280 smaller fragments. Gameplay uses arcade wind and collision rules.
 - `src/renderer.js` batches geometry into reusable typed arrays. A depth pass supplies directional shadows. The scene depth bounds the volumetric funnel in `src/storm.js`, with the sky and cloud deck in `src/sky.js`.
 - `tools/wind.cpp` integrates 80 sample trajectories across five materials. `src/chaff.js` reads the packed texture for instanced light debris. These decorative particles never change a score. Heavy vehicles and their impacts run in the live simulation.
@@ -61,6 +88,8 @@ node build.mjs
 ```
 
 ## Verify
+
+- `node tools/test-chaser.cjs` checks the drive, 75 mph threshold, separation, missed drops, timer, vehicle damage, steering, brake, reverse and deterministic replay. The in-browser checks also cover the camera, radar, wipers, single-release input and return to Outbreak.
 
 - `node tools/test-sim.cjs` checks an isolated vehicle strike against a wind-only control, progression timing on a fixed route, peak debris load, reset and transforms.
 - `node tools/check-game.mjs` creates a local test build. Open `dist/check-game.html` to exercise WebGL, mode selection, pause, input, scoring, replay and auto-steer. It runs the long sequences without drawing intermediate frames.

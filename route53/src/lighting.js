@@ -48,7 +48,7 @@ function makeGroundLights(gl,program){
     instances[cursor++]=r;instances[cursor++]=g;
     instances[cursor++]=b;instances[cursor++]=a;
   }
-  return function(s,visible,pulses){
+  return function(s,visible,pulses,rig){
     cursor=0;
     for(const o of s.objects){
       if(o.destroyed&&!o.structural || !visible(o.x,o.z,o.r+25))continue;
@@ -81,6 +81,16 @@ function makeGroundLights(gl,program){
         add(x,z,2.7,2.7,0,1,0,0,0,.7);
         if(l[11]>.9)add(l[1]+o.leanX*l[2],l[3]+o.leanZ*l[2],19,19,0,1,1.,.54,.17,0);
       }
+    }
+    if(rig){
+      const {x,z,heading}=rig,sx=Math.sin(heading),cz=-Math.cos(heading);
+      add(x,z,2.05,4.8,sx,cz,0,0,0,1.4);
+      for(const i of [-1,1]){
+        add(x+sx*17-i*cz*1.9,z+cz*17+i*sx*1.9,7.8,22,sx,cz,.46,.52,.46,0);
+        add(x+sx*6-i*cz,z+cz*6+i*sx,3.1,6,sx,cz,.42,.39,.26,0);
+      }
+      add(x-sx*3.3,z-cz*3.3,3,3.3,sx,cz,rig.brake?.83:.32,.027,.01,0);
+      for(const p of rig.probes)add(p.x,p.z,2,2,0,1,.75,.37,.064,.64);
     }
     for(let k=0;k<16;k+=4){
       const f=pulses[k+3];

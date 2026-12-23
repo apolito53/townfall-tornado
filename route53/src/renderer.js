@@ -509,7 +509,15 @@ const makeRenderer = canvas => {
     for(let x=-5600;x<=5600;x+=800)for(let z=-5600;z<=5600;z+=800)
       put('plane',x,0,z,800,1,800,0,0,0,0,-1);
     const drawRange= q<.25?770:q<.6?1110:1550;
-    function visible(x,z,r=2){
+    function visible(x,z,r=2,object){
+      // A swinging boom can sit inside a roadside crown. Cull foliage
+      // intersecting the close camera or the short boom back to the bed.
+      if(opts.rig&&object?.kind==='tree'){
+        const dx=opts.rig.x-eye[0],dz=opts.rig.z-eye[2];
+        const t=Math.min(1,Math.max(0,((x-eye[0])*dx+(z-eye[2])*dz)/(dx*dx+dz*dz+.001)));
+        const miss=(x-eye[0]-dx*t)**2+(z-eye[2]-dz*t)**2;
+        if(miss<(object.r*.97+.39)**2)return false;
+      }
       const dx=x-eye[0],dz=z-eye[2],dist2=dx*dx+dz*dz;
       if(dist2>(drawRange+r)*(drawRange+r)&&r<9)return false;
       const ahead=dx*fwd[0]+dz*fwd[2]-eye[1]*fwd[1];
@@ -521,6 +529,7 @@ const makeRenderer = canvas => {
     const detailSq=(135+175*q)**2;
     s.draw(put,visible,(x,z)=>(x-eye[0])**2+(z-eye[2])**2<detailSq);
     powerLines(s,eye,visible,q);
+    if(opts.rig)drawRig(put,opts.rig,opts.inside,opts.quiet);
     upload();
     if(dirty){
       gl.activeTexture(gl.TEXTURE1);gl.bindTexture(T,scarMap);gl.texImage2D(T,0,gl.RGBA,gl.RGBA,U8,scars);dirty=false;
@@ -537,7 +546,7 @@ const makeRenderer = canvas => {
       return l;
     }
     if(film)radiance(bind,opts,s,eye);
-    lightPools(s,visible,pulses);
+    lightPools(s,visible,pulses,opts.rig);
     gl.enable(gl.DEPTH_TEST);gl.depthFunc(gl.LEQUAL);gl.depthMask(true);gl.disable(gl.BLEND);gl.disable(gl.CULL_FACE);
     if(q>.06){
       gl.bindFramebuffer(FB,shadowFb);gl.viewport(0,0,SH,SH);gl.clear(gl.DEPTH_BUFFER_BIT);

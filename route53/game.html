@@ -11,6 +11,7 @@
 <svg id="icons" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
  <symbol id="twist" viewBox="0 0 32 32"><path fill="currentColor" stroke="none" d="M1 5 31 2 29 7 5 9Zm4 6 23-2-4 5-15 1Zm4 6 15-1-4 4-8 1Zm2 6 9-1-6 8-1-4Z"/></symbol>
 
+ <symbol id="pickup" viewBox="0 0 32 24"><path d="M2 15V7h12v7h2V4h7l5 9h2v5H2Z"/><circle cx="8" cy="18" r="3" fill="currentColor"/><circle cx="24" cy="18" r="3" fill="currentColor"/></symbol>
  <symbol id="moon" viewBox="0 0 24 24"><path d="M20.7 14.1A9 9 0 0 1 9.9 3.3a9.1 9.1 0 1 0 10.8 10.8Z"/><path d="M16.5 3v5m-2.5-2.5h5M20.5 9v2m-1-1h2"/></symbol>
  <symbol id="sun" viewBox="0 0 24 24"><circle cx="12" cy="12" r="4.2"/><path d="M12 1.8v2.4m0 15.6v2.4M1.8 12h2.4m15.6 0h2.4M4.8 4.8l1.7 1.7m11 11 1.7 1.7M4.8 19.2l1.7-1.7m11-11 1.7-1.7"/></symbol>
  <symbol id="volume" viewBox="0 0 24 24"><path d="M3 9h4l5-5v16l-5-5H3Zm13-1q4 4 0 8m3-11q7 7 0 14"/></symbol>
@@ -24,6 +25,7 @@
  <symbol id="pin" viewBox="0 0 24 24"><path d="M19 10c0 5-7 12-7 12S5 15 5 10a7 7 0 1 1 14 0Z"/><circle cx="12" cy="10" r="2"/></symbol>
 </svg>
 <canvas id="display" aria-label="Townfall Tornado 3D storm game"></canvas>
+<canvas id="cab" hidden aria-hidden="true"></canvas>
 <div id="cover"><svg><use href="#twist"/></svg><span>Building Prairie County</span></div>
 <main id="menu" hidden>
   <div class="location"><svg><use href="#pin"/></svg>Prairie County <em> / </em> Route 53</div>
@@ -46,6 +48,7 @@
     <div class="choose" aria-label="Game mode">
       <button id="challenge" aria-pressed="true">Outbreak</button>
       <button id="roam" aria-pressed="false">Free roam</button>
+      <button id="chaser" aria-pressed="false">Chaser</button>
     </div>
     <p id="modeInfo">Three minutes to reach EF5. Tear through town and chain hits for a higher score.</p>
     <label id="spawn" hidden>Touchdown site
@@ -68,6 +71,23 @@
   <button id="pause" title="Pause (Esc)" aria-label="Pause" hidden><svg><use href="#pauseI"/></svg></button>
 </div>
 <section id="hud" hidden>
+  <div id="fieldUI" hidden>
+    <section id="dispatch">
+      <div><b id="unit">UNIT 53</b><span id="countdown"></span></div>
+      <strong id="target"></strong>
+      <span id="directive"></span>
+      <div class="bar"><div id="uplink"></div></div>
+    </section>
+    <div id="transmission" role="status"><b>WX</b><span id="message"></span></div>
+    <div id="waypoint" hidden><b></b><i></i></div>
+    <div id="driveKeys">
+      <span id="driveHelp"><kbd>WASD</kbd> Drive</span>
+      <button id="cabView"><kbd>C</kbd><span>Exterior</span></button>
+      <button id="trackCell" aria-pressed="false" title="Look at the storm"><kbd>Q</kbd>Track</button>
+      <button id="drop" title="Deploy a probe (Space)"><kbd>Space</kbd><span>Probe ×3</span></button>
+    </div>
+    <button id="radarMode" aria-label="Toggle radar velocity view" title="Reflectivity / radial velocity (R)" aria-pressed="false"></button>
+  </div>
   <div id="meter">
     <div class="numbers"><span id="ef">EF0</span><span id="velocity">76</span><small>MPH</small></div>
     <div class="bar"><div id="growth"></div></div>
@@ -79,7 +99,7 @@
   <div id="hint"></div>
   <div id="stick"><div id="nub"></div></div>
   <div id="actions">
-    <button id="camera" title="Switch camera (C)"><svg><use href="#video"/></svg><span>Chaser</span><kbd>C</kbd></button>
+    <button id="camera" title="Switch camera (C)"><svg><use href="#video"/></svg><span>Roadside</span><kbd>C</kbd></button>
     <button id="surge" title="Surge (Space)"><svg><use href="#bolt"/></svg><span>Surge</span><kbd>Space</kbd></button>
   </div>
   <div id="feed" hidden><i></i> Roadside <span id="roadRange"></span></div>
@@ -114,11 +134,18 @@
     <div id="prefs">
       <div class="stats" id="liveStats"></div>
       <button id="photoStart" hidden><svg><use href="#video"/></svg>Photo mode</button>
-      <div class="binds">
+      <div class="binds" id="chaseBinds" hidden>
+        <div><span>Drive / brake / reverse</span><b>WASD or arrows</b></div>
+        <div><span>Handbrake / deploy probe</span><b>Shift / Space</b></div>
+        <div><span>Cab or exterior / track storm</span><b>C / Q</b></div>
+        <div><span>Radar / wipers / night</span><b>R / X / N</b></div>
+        <div><span>Compare / photo / HUD</span><b>B / V / H</b></div>
+      </div>
+      <div class="binds" id="stormBinds">
         <div><span>Steer</span><b>WASD / arrows · left drag</b></div>
         <div><span>Orbit &amp; zoom</span><b>Right drag · wheel</b></div>
         <div><span>Surge</span><b>Space</b></div>
-        <div><span>Chaser cam · night mode</span><b>C · N</b></div>
+        <div><span>Roadside cam · night mode</span><b>C · N</b></div>
         <div><span>Compare graphics</span><b>B</b></div>
         <div><span>Photo mode · hide HUD · pause</span><b>V · H · Esc</b></div>
       </div>
@@ -128,7 +155,7 @@
       <label>Graphics<select id="quality"><option value="auto">Auto</option><option value="low">Low · basic</option><option value="med">Balanced</option><option value="high">High</option></select></label>
       <label>Camera height<input id="pitch" type="range" min="10" max="67" value="28"></label>
       <label>Camera distance<input id="zoom" type="range" min="65" max="180" value="100"></label>
-      <div id="toggles"><label><input id="blur" type="checkbox">Motion blur</label><label><input id="minimal" type="checkbox">Reduce flashes</label><label><input id="follow" type="checkbox">Chaser auto-steer (assisted score)</label></div>
+      <div id="toggles"><label><input id="blur" type="checkbox">Motion blur</label><label><input id="minimal" type="checkbox">Reduce flashes</label><label><input id="follow" type="checkbox">Roadside auto-steer (assisted score)</label></div>
       <div class="choose" id="editLevel" aria-label="Change intensity" hidden></div>
     </div>
     <button class="main" id="resume">Resume</button>

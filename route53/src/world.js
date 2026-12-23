@@ -721,5 +721,5 @@ function makeTown(seed=53) {
       }
     }
   }
-  return {objects,scenery,landmarks};
+  return {objects,scenery,landmarks,streets};
 }

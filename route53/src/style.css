@@ -218,3 +218,74 @@ body.night .main:hover{background:#bcf0ff}
  #checkPhoto kbd{display:none}
 }
 @media(max-width:350px){.wipeTools small{display:none}#inspect{font-size:11px}#inspect svg{display:none}}
+
+/* Chaser instruments */
+#cab{position:fixed;inset:0;width:100%;height:100%;pointer-events:none}
+body.driving #hud{background:none}
+body.driving #hud>:not(#fieldUI):not(#stick){display:none}
+#dispatch,#transmission,#driveKeys,#waypoint,#radarMode{position:absolute}
+#dispatch,#transmission,#driveKeys{border:var(--border);border-radius:7px;background:#07131ee0;box-shadow:0 4px 20px #02090e30;backdrop-filter:blur(5px)}
+#dispatch{top:var(--top);left:var(--left);padding:12px 16px;color:#eaf2ef;min-width:251px}
+#dispatch>div:first-child{display:flex;align-items:center;justify-content:space-between;gap:15px;font:700 13px monospace}
+#unit{font-size:11px;color:var(--amber);letter-spacing:1.5px}
+#target{display:block;font-size:clamp(17px,1.42vw,22px);letter-spacing:-.4px;margin:6px 0 3px}
+#directive{font:12px monospace;color:#c7dce2}
+#dispatch .bar{height:3px;margin:9px 0 0}
+#dispatch.link #uplink{background:#79f9cd}
+#dispatch.urgent{border-color:#ffc74f}
+#dispatch.urgent #target{color:#ffcc5c}
+#transmission{top:var(--top);left:50%;transform:translateX(-50%);padding:10px 14px;font-size:13px;font-weight:600;max-width:38vw;line-height:1.45;display:flex;align-items:center;gap:10px}
+#transmission b{color:#7ff3d6;font:700 13px monospace}
+#driveKeys{display:flex;gap:5px;left:var(--left);bottom:30%;padding:4px;align-items:center;pointer-events:auto}
+#driveKeys button,#driveHelp{gap:7px;min-height:36px;font-size:13px;padding:0 11px;background:transparent;border:0;color:#eaf7ff;display:inline-flex;font-weight:600;align-items:center}
+#driveKeys button:hover,#driveKeys button[aria-pressed=true]{background:#384753}
+#driveKeys #drop{background:var(--amber);color:#19212b;font-weight:800}
+#driveKeys #drop:disabled{background:#384753;color:#eaf7ff}
+#driveKeys #drop.now{background:#80ffd1;box-shadow:0 0 19px #78ffcf73}
+#waypoint{transform:translate(-50%,-100%);color:#ffdb7f;text-align:center;filter:drop-shadow(0 2px 2px #10151d)}
+#waypoint b{font:bold 12px monospace;letter-spacing:.3px;padding:4px 7px;background:#09131ddd;border-radius:4px;white-space:nowrap}
+#waypoint i{display:block;width:14px;height:14px;transform:rotate(45deg);border:3px solid;border-radius:2px;margin:12px auto 0;background:#0002}
+#waypoint.ready{color:#75ffcf}
+#waypoint.ready i{background:#75ffcf88}
+#radarMode{bottom:1%;right:4.1%;width:min(27.5vw,47vh);height:min(19.5vw,34.5vh);opacity:0;pointer-events:auto}
+#radarMode:focus-visible{opacity:.65;background:transparent}
+body.external #radarMode{right:1.7%}
+body.driving #prefs label:has(#follow),body.driving #prefs label:has(#pitch),body.driving #prefs label:has(#zoom){display:none}
+@media(max-width:1050px),(max-height:545px){
+ #dispatch{padding:9px 12px;min-width:218px}
+ #dispatch .bar{margin-top:5px}
+ #target{font-size:16px;margin:4px 0 2px}
+ #directive{font-size:11px}
+ #driveKeys{gap:1px;padding:3px}
+ #driveKeys button,#driveHelp{font-size:12px;padding:0 9px}
+ #transmission{max-width:35vw;left:53%;font-size:12px}
+}
+@media(max-width:789px),(max-height:469px),(pointer:coarse){
+ #radarMode{bottom:2%;right:1%;width:min(43vw,50vh);height:min(31vw,35vh)}
+ #driveHelp{display:none}
+ #driveKeys button{min-height:42px}
+ #driveKeys{bottom:31%;left:auto;right:var(--right)}
+ #driveKeys kbd{display:none}
+ #transmission{top:calc(var(--top) + 92px);left:var(--left);max-width:45%;transform:none;padding:6px 9px}
+ body.driving #stick{bottom:calc(11vh + 11px);left:var(--left)}
+}
+@media(max-height:469px) and (orientation:landscape){
+ #dispatch{padding:6px 9px;min-width:193px}
+ #target{font-size:14px}
+ #dispatch #unit,#dispatch #countdown,#directive{font-size:10px}
+ #driveKeys{bottom:auto;top:calc(var(--top) + 44px)}
+ #driveKeys button{min-height:36px;font-size:11px}
+ #transmission{top:calc(var(--top) + 73px);max-width:38%;font-size:11px}
+ #driveKeys button{padding:0 7px}
+ body.driving #stick{bottom:calc(4vh + 53px)}
+}
+@media(max-width:585px) and (orientation:portrait){
+ #dispatch{top:calc(var(--top) + 50px);left:var(--left);max-width:90%}
+ #transmission{top:calc(var(--top) + 146px);max-width:90vw}
+ #driveKeys{bottom:calc(5vh + 30vw);flex-direction:column;gap:3px}
+ #driveKeys button{width:90px}
+ body.driving #stick{bottom:calc(5vh + 30vw)}
+ #driveKeys button{font-size:13px}
+}
+@media(max-width:750px){#home .choose button{font-size:12px;gap:5px}}
+@media(max-width:630px) and (orientation:landscape){#home .choose button{font-size:11px}#home .choose button:before{display:none}}

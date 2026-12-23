@@ -5,7 +5,7 @@ const StormAudio = (() => {
   const clamp = x => Math.max(0, Math.min(1, x));
   const mix = (a, b, x) => a + x * (b - a);
   const cooldown = { tear:.085, tree:.12, crash:.14, impact:.082, power:.27,
-    car:.55, level:.25, burst:.3, thunder:.55 };
+    car:.55, level:.25, burst:.3, thunder:.55, deploy:.3, radio:.45, link:.29, wx:1, windAlert:1, received:1, wipe:.25 };
 
   function* soundBank() {
     let seed = 7353;
@@ -188,6 +188,41 @@ const StormAudio = (() => {
       for (let i=0; i<body; i++) pcm[i] /= Math.sqrt(1 + pcm[i]*pcm[i]);
       bank[name] = pcm.subarray(0, body);
     }
+    // Radio, probe release, rubber on glass and engine sit in the same
+    // bank as the storm. Keep their RNG after all original sounds.
+    yield;
+    clip('deploy',.75);
+    ring(0,.26,.49,222,69);shred(.006,.093,.38,380,4210);
+    ring(.07,.127,.36,566,302);shred(.089,.2,.46,103,990);
+    ring(.12,.43,.46,126,53);ring(.47,.19,.23,973,973);
+    clip('radio',.28);shred(0,.095,.29,465,3350);ring(.04,.144,.14,870,870);
+    clip('link',.51);
+    ring(0,.22,.27,836,836);ring(.113,.36,.25,1254,1254);
+    clip('wipe',.465);shred(0,.46,.26,420,2900,.112,1);
+    ring(.031,.19,.086,284,134,.014);ring(.375,.084,.17,111,54);
+    clip('motor',1);
+    // Integer partials and integer modulation periods make a seamless loop.
+    for(let i=0;i<Hz;i++){
+      const a=tau*i/Hz,phase=48*a+.17*Math.sin(a*4)+.096*Math.sin(a*12);
+      pcm[i]=.28*Math.sin(phase)+.19*Math.sin(2*phase+.23)+.11*Math.cos(3*phase)+
+        (.07+.034*Math.cos(12*a))*Math.sin(5*phase+.2*Math.sin(6*a))+.063*Math.sin(24*a);
+    }
+    yield;
+    for(const [name,encoded] of Object.entries(fieldCalls)){
+      const bytes=atob(encoded);
+      clip(name,bytes.length/8000+.25);
+      const end=bytes.length*3/Hz+.108;
+      shred(0,.119,.24,540,3600);ring(.02,.090,.094,1070,1070);
+      shred(.089,end,.026,410,2790,.032,1);shred(end,.104,.18,510,3470);
+      let prev=0;
+      for(let i=0;i<bytes.length;i++){
+        const v=255-bytes.charCodeAt(i);
+        const raw=(((v&15)*8+132)*2**((v>>4)&7)-132)*(v&128?-1:1);
+        const next=.72*Math.tanh(raw/15600);
+        for(let j=1;j<=3;j++)pcm[2400+i*3+j]+=mix(prev,next,j/3);
+        prev=next;
+      }
+    }
     return bank;
   }
 
@@ -261,6 +296,11 @@ const StormAudio = (() => {
       bus.connect(hp).connect(air).connect(limiter).connect(master).connect(ctx.destination);
       this.bank = prepare(ctx);
       this.beds = [];
+      this.engine=ctx.createBufferSource();
+      this.engine.buffer=this.bank.motor;
+      this.engine.loop=true;
+      this.motorGain=ctx.createGain();this.motorGain.gain.value=0;
+      this.route(this.engine,this.motorGain,0);this.engine.start();
       for (const layer of ['rumble','wind','rain']) {
         for (const side of [-1,1]) {
           const source = ctx.createBufferSource(), gain = ctx.createGain();
@@ -294,6 +334,8 @@ const StormAudio = (() => {
       this.voices.clear();
       this.next = Object.create(null);
       this.nextSiren = 1.4;
+      this.lastSweep=0;
+      if(this.ctx&&this.motorGain)this.motorGain.gain.setTargetAtTime(0,this.ctx.currentTime,.02);
       this.last = -1;
     }
     play(name, volume, rate, pan, delay) {
@@ -310,8 +352,9 @@ const StormAudio = (() => {
       if (!this.active || !e || !this.bank[e.type]) return;
       const name = e.type, now = this.ctx.currentTime;
       if (now < this.next[name]) return;
-      const major = name==='burst'||name==='level'||name==='thunder';
-      if (this.voices.size >= (major ? 20 : 14)) return;
+      const onboard=['wx','windAlert','received','radio','link','deploy','wipe'].includes(name);
+      const major = onboard||name==='burst'||name==='level'||name==='thunder';
+      if (!onboard&&this.voices.size >= (major ? 20 : 14)) return;
       this.next[name] = now + cooldown[name];
       const power = clamp(e.power ?? .7);
       const dx = (e.x ?? this.x)-this.x, dz = (e.z ?? this.z)-this.z;
@@ -319,14 +362,14 @@ const StormAudio = (() => {
       const offset = (this.rightX*dx + this.rightZ*dz);
       const pan = major ? 0 : .91*Math.tanh(offset/width);
       const distance = Math.hypot(dx,dz);
-      const volume = major ? (name==='thunder' ? .49 : .57)
+      const volume = onboard ? (name==='wipe'?.21:name==='deploy'?.55:.66) : major ? (name==='thunder' ? .49 : .57)
         : (.18+.42*power) / (1+.41*distance/width);
       const rate = major ? 1 : 1.13 + .23*(Math.random()-.5) - .26*power;
       this.play(name,volume,rate,pan, name==='thunder' ? .31 : Math.random()*.014);
     }
-    update(sim,dt,chaser,right) {
+    update(sim,dt,chaser,right,rig) {
       if (!this.active) return;
-      this.x = sim.x; this.z = sim.z; this.radius = sim.radius;
+      this.x = rig?.x??sim.x; this.z = rig?.z??sim.z; this.radius = rig?15:sim.radius;
       this.rightX = right?.x ?? 1; this.rightZ = right?.z ?? 0;
       const t = sim.time;
       if (t < this.last) this.reset();
@@ -336,6 +379,14 @@ const StormAudio = (() => {
       const power = clamp((sim.mph-65)/195), speed = clamp(Math.hypot(sim.vx,sim.vz)/28);
       const gust = 1+.09*Math.sin(1.18*t)+.077*Math.sin(3.25*t)+.22*sim.burst;
       const cabin = chaser ? 1 : 0;
+      if(rig){
+        const velocity=Math.abs(rig.speed),gear=velocity<10?1:velocity<19?1.65:velocity<28?2.31:2.86;
+        this.engine.playbackRate.setTargetAtTime(.96+velocity*.18/gear+.12*Math.abs(rig.pedal),now,.089);
+        this.motorGain.gain.setTargetAtTime(.077+.088*Math.abs(rig.pedal)+.021*velocity/30,now,.076);
+        const sweep=Math.floor(rig.wiper*2);
+        if(sweep!==this.lastSweep&&cabin)this.event({type:'wipe'});
+        this.lastSweep=sweep;
+      }
       this.air.frequency.setTargetAtTime(chaser ? 3600 : 11000,now,.12);
       for (const {source,gain,side,layer} of this.beds) {
         const swirl = side*Math.sin((1.77-.85*power)*t+.41*Math.sin(.57*t));
@@ -350,13 +401,14 @@ const StormAudio = (() => {
           v = .013 + .035*cabin + .009*speed + .009*power;
           rate = .91;
         }
+        if(rig&&layer!=='rain')v*=.44+1.19*clamp(rig.air.wind/105)+(rig.offroad?.22:0);
         gain.gain.setTargetAtTime(v*gust*(1+swirl*.19),now,.083);
         source.playbackRate.setTargetAtTime(rate + .027*side + .035*swirl,now,.16);
       }
       if (t>=this.nextSiren) {
-        const range = Math.hypot(sim.x,sim.z);
+        const range = Math.hypot(this.x,this.z);
         if (range < 700 && this.voices.size < 20) {
-          const pan = -.47*Math.tanh((sim.x*this.rightX+sim.z*this.rightZ)/200);
+          const pan = -.47*Math.tanh((this.x*this.rightX+this.z*this.rightZ)/200);
           this.play('siren',.084+.07*clamp(1-range/620),.96+.08*Math.random(),pan,0);
           this.nextSiren = t+29+Math.random()*19;
         } else this.nextSiren = t+4;
