@@ -22,7 +22,7 @@ Select **Chaser** to drive the pickup. Choose a trip on the second row or append
 
 **Quick Chase** starts on the same road. Hold W or tap Cruise, pass the gas station and release a probe as the diamond turns green. Keep going north until you're 245 m clear with two seconds of readings at 75 mph or more. Hold Q or tap Track for a look back.
 
-Both timed trips wait for your first throttle or deployment input. Each saves its own best successful gust. At the report, choose **Keep driving** to continue in Free Drive in the same county, including after a wreck or timeout. Timed trips support replays. Free Drive skips recording to keep memory use bounded.
+Both timed trips wait for your first throttle, probe drop or drone launch. Each saves its own best successful gust. At the report, choose **Keep driving** to continue in Free Drive in the same county, including after a wreck or timeout. Timed trips support replays. Free Drive skips recording to keep memory use bounded.
 
 Tap to make small corrections, hold to turn. **Road assist** gently brings the pickup parallel to the road after a small correction. You control the lane, and wind can still push you across it. Select **Manual** under Controls & settings to disable this help. The **Space bar** setting restores the original probe shortcut if you prefer. Both settings are saved locally.
 
@@ -38,6 +38,7 @@ A probe slides with the truck’s momentum and takes 0.65 seconds to anchor. The
 | Handbrake | Space or Shift | Hold (P) |
 | Release one probe | E | Tap Probe or slide up from Gas |
 | Cab or exterior | C | Exterior / Cab |
+| Launch FPV drone | G | Drone |
 | Look toward the storm | Hold Q or toggle Track | Track |
 | Look around | Drag toward the view you want | Drag the scenery. Swipe down to look up. |
 | Radar mode | R | Tap the radar |
@@ -49,6 +50,22 @@ In the cab, exterior or Track view, drag in any direction to look around. Releas
 The radar faces north. White marks the pickup. Amber marks a forecast crossing. The dashed track projects the storm’s motion. REF draws a simulated echo around the funnel. VEL measures the local wind along each pixel’s line of sight, with green approaching and red receding. The radar uses the game’s wind field. The radio and sensor displays are fictional.
 
 The northbound lane is reserved for the pickup. Oncoming and cross traffic continue through the intersection. Grass reduces grip. The truck has arcade handling and simplified collision volumes. The post-run map shows the truck in teal and the storm in orange. Watch replay to change view or lighting during the same intercept.
+
+### Fly the drone
+
+Tap **Drone** from the truck on any trip. For a direct start, open `#fpv` and choose **Launch drone**. Run `node build.mjs --fpv` for an offline copy with that start screen.
+
+The drone takes off above the pickup and tracks the funnel. Push sideways to circle it with one thumb. Let go to slow to a hover. The drone holds altitude and automatically climbs over rooftops. The amber marker on the compass points toward the storm.
+
+| Action | Keyboard and mouse | Touch |
+| --- | --- | --- |
+| Fly forward, backward or sideways | WASD or arrows | Left stick |
+| Climb / descend | Hold Space / Shift | Hold the right up / down buttons |
+| Aim freely | Drag in the direction you want to look | Drag the scenery. Swipe down to look up. |
+| Toggle storm tracking | Q | Track |
+| Return to the cab | G | Truck |
+
+Dragging switches off tracking and keeps your chosen angle when you release. The truck brakes on launch. The storm, probes and clock keep running, so watch the truck health indicator next to the range. In replays the truck follows the original drive and you can fly your own path.
 
 ## Compare graphics
 
@@ -116,6 +133,8 @@ node build.mjs
 - `node tools/test-chaser.cjs` checks the drive, 75 mph threshold, separation, missed drops, timer, vehicle damage, steering, brake, reverse and deterministic replay. The in-browser checks also cover the camera, radar, wipers, single-release input and return to Outbreak.
 - `node tools/test-tour.cjs` drives all four legs with keyboard inputs, checks both wind thresholds, interrupts an upload and verifies the replay.
 - `node tools/test-drive.cjs` runs more than a full circuit, cycles the rack, checks recovery and continues after timeout and truck loss.
+- `node tools/test-drone.cjs` checks flight response, automatic hover, low passes, obstacle clearance, tracking, altitude limits and a live storm intercept.
+- After building, `node tools/check-fpv.cjs` tests the flight controls in Playwright and Chromium, including multi-touch, camera direction, pause, cancellation and returning to the truck. Set `CHROMIUM_PATH` to use a local Chromium executable.
 - After building, `node tools/check-touch.cjs` uses Playwright and Chromium to check mobile target sizes, simultaneous contacts, sliding, cancellation, Cruise and a full touch intercept with replay. Set `CHROMIUM_PATH` to use a local Chromium executable.
 
 - `node tools/test-sim.cjs` checks an isolated vehicle strike against a wind-only control, progression timing on a fixed route, peak debris load, reset and transforms.

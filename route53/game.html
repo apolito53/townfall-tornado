@@ -12,6 +12,7 @@
  <symbol id="twist" viewBox="0 0 32 32"><path fill="currentColor" stroke="none" d="M1 5 31 2 29 7 5 9Zm4 6 23-2-4 5-15 1Zm4 6 15-1-4 4-8 1Zm2 6 9-1-6 8-1-4Z"/></symbol>
 
  <symbol id="pickup" viewBox="0 0 32 24"><path d="M2 15V7h12v7h2V4h7l5 9h2v5H2Z"/><circle cx="8" cy="18" r="3" fill="currentColor"/><circle cx="24" cy="18" r="3" fill="currentColor"/></symbol>
+ <symbol id="quad" viewBox="0 0 26 24"><circle cx="5" cy="5" r="3.6"/><circle cx="21" cy="5" r="3.6"/><circle cx="5" cy="19" r="3.6"/><circle cx="21" cy="19" r="3.6"/><path d="M5 5l16 14M5 19 21 5"/><rect x="10" y="9" width="6" height="6" rx="2" fill="currentColor"/></symbol>
  <symbol id="moon" viewBox="0 0 24 24"><path d="M20.7 14.1A9 9 0 0 1 9.9 3.3a9.1 9.1 0 1 0 10.8 10.8Z"/><path d="M16.5 3v5m-2.5-2.5h5M20.5 9v2m-1-1h2"/></symbol>
  <symbol id="sun" viewBox="0 0 24 24"><circle cx="12" cy="12" r="4.2"/><path d="M12 1.8v2.4m0 15.6v2.4M1.8 12h2.4m15.6 0h2.4M4.8 4.8l1.7 1.7m11 11 1.7 1.7M4.8 19.2l1.7-1.7m11-11 1.7-1.7"/></symbol>
  <symbol id="volume" viewBox="0 0 24 24"><path d="M3 9h4l5-5v16l-5-5H3Zm13-1q4 4 0 8m3-11q7 7 0 14"/></symbol>
@@ -92,6 +93,7 @@
       <div id="truckViews">
         <button id="cabView" title="Switch camera"><kbd>C</kbd><svg aria-hidden="true"><use href="#video"/></svg><span>Exterior</span></button>
         <button id="trackCell" aria-pressed="false" title="Look at the storm"><kbd>Q</kbd><svg aria-hidden="true"><use href="#twist"/></svg>Track</button>
+        <button id="launchDrone" title="Launch FPV drone and brake the truck (G)" aria-label="Launch FPV drone"><kbd>G</kbd><svg aria-hidden="true"><use href="#quad"/></svg>Drone</button>
       </div>
       <button id="drop" title="Deploy a probe (E)"><kbd>E</kbd><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2v12m-5-5 5 5 5-5M3 20h18M6 17l-3 3m15-3 3 3"/></svg><span>Probe ×3</span></button>
     </div>
@@ -108,6 +110,31 @@
       </div>
     </div>
     <button id="radarMode" aria-label="Toggle radar velocity view" title="Reflectivity / radial velocity (R)" aria-pressed="false"><span>REF</span></button>
+  </div>
+  <div id="droneUI" hidden>
+    <div id="flightStatus">
+      <div><svg aria-hidden="true"><use href="#quad"/></svg>FPV 53 <b id="flightTime"></b></div>
+      <div><span id="flightRange"></span><span id="truckCondition" title="Truck health"><svg aria-hidden="true"><use href="#pickup"/></svg><span id="flightTruck"></span></span></div>
+    </div>
+    <canvas id="bearingTape" width="720" height="102" aria-label="Compass and storm direction"></canvas>
+    <div id="sight" aria-hidden="true"><i></i></div>
+    <div id="flightLeft">
+      <span class="flightValue"><b id="flightSpeed"></b> MPH</span>
+      <div id="flightStick" role="group" aria-label="Drag to fly. Release to hover.">
+        <svg viewBox="0 0 100 100" aria-hidden="true"><path d="M44 13l6-5 6 5M44 87l6 5 6-5M13 44l-5 6 5 6M87 44l5 6-5 6"/></svg>
+        <i id="flightNub"></i>
+      </div>
+    </div>
+    <div id="flightRight">
+      <span class="flightValue">ALT <b id="flightAlt"></b></span>
+      <button id="liftUp" aria-label="Fly higher"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="m5 16 7-7 7 7m-14-6 7-7 7 7"/></svg></button>
+      <button id="liftDown" aria-label="Fly lower"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="m5 8 7 7 7-7m-14 6 7 7 7-7"/></svg></button>
+    </div>
+    <div id="flightActions">
+      <div id="flightGuide"><kbd>WASD</kbd> Fly　 <kbd>Space</kbd> Up　 <kbd>Shift</kbd> Down　 Drag to aim</div>
+      <button id="droneTrack" aria-pressed="true" aria-label="Track the tornado" title="Toggle storm tracking (Q)"><kbd>Q</kbd><svg aria-hidden="true"><use href="#twist"/></svg>Track</button>
+      <button id="landDrone" aria-label="Return to truck" title="Return to truck (G)"><kbd>G</kbd><svg aria-hidden="true"><use href="#pickup"/></svg>Truck</button>
+    </div>
   </div>
   <div id="meter">
     <div class="numbers"><span id="ef">EF0</span><span id="velocity">76</span><small>MPH</small></div>
@@ -169,6 +196,8 @@
         <div><span>Brake, hold to reverse</span><b>S or ↓</b></div>
         <div><span>Handbrake / deploy probe</span><b id="driveBindings">Space / E</b></div>
         <div><span>Cab or exterior / track storm</span><b>C / Q</b></div>
+        <div><span>Drone or truck</span><b>G</b></div>
+        <div><span>Fly / ascend / descend</span><b>WASD / Space / Shift</b></div>
         <div><span>Radar / wipers / night</span><b>R / X / N</b></div>
         <div><span>Compare / photo / HUD</span><b>B / V / H</b></div>
       </div>

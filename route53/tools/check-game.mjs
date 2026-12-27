@@ -156,7 +156,19 @@ const check=()=>{
     const outcome=JSON.stringify([runTick,rig.peak,rig.health,rig.probes,rig.x,rig.z,s.stats]);
     const pb=stash('probe');
     click('restart');assert(playback&&outside&&$('drop').hidden,'Replay starts outside without deploy control');
-    key('KeyC');key('KeyR');key('KeyN');key('Space');key('KeyE');run();
+    key('KeyC');key('KeyR');key('KeyN');key('Space');key('KeyE');
+    click('launchDrone');key('KeyD');
+    for(let i=0;i<120;i++)step();
+    hud();render();
+    assert(drone&&drone.y>12&&rig.speed>0&&!inCab(),'Fly independently over a moving replay');
+    const aerial=camera();
+    key('KeyV');
+    assert(state==='photo'&&shotView().eye.every((v,i)=>Math.abs(v-aerial.eye[i])<1e-5)&&
+      shotView().roll===aerial.roll,'Photo mode preserves the drone position and bank');
+    click('backToStorm');
+    assert(drone&&state==='playing'&&runTick===120,'Return to the same airborne replay frame');
+    run();
+    assert(!drone&&$('droneUI').hidden,'Report closes the flight controls');
     assert(outcome===JSON.stringify([runTick,rig.peak,rig.health,rig.probes,rig.x,rig.z,s.stats]),'Chaser replay matches truck, probe, track and destruction');
     assert(stash('probe')===pb,'Replay preserves the chaser record');
     const sim=s,position=[rig.x,rig.z,s.time,rig.peak];
@@ -166,10 +178,12 @@ const check=()=>{
     for(let i=0;i<5400;i++)step();
     hud();render();
     assert(s.time>90&&state==='playing'&&!rig.result&&!rig.track.length&&!trace.length&&!record.length,'Free Drive outlasts the original timer without growing replay arrays');
+    click('launchDrone');step();
+    assert(drone&&rig.brake&&!record.length,'Free Drive brakes without recording flight frames');
     click('pause');
     const clock=s.time;
     click('recover');
-    assert(s.time===clock&&s===sim&&rig.health===100&&rig.air.d>330&&state==='playing','Recover on Route 53 in the same county');
+    assert(!drone&&inCab()&&s.time===clock&&s===sim&&rig.health===100&&rig.air.d>330&&state==='playing','Recover in the cab on Route 53 in the same county');
     click('pause');click('restart');
     assert(rig.free&&runTick===0&&rig.peak===0,'Restart creates a fresh Free Drive');
     click('pause');click('exit');click('tour');click('play');

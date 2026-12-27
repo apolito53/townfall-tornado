@@ -259,7 +259,7 @@ const StormAudio = (() => {
       this.ctx = null;
       this.active = false;
       this.voices = new Set();
-      this.x = 0; this.z = 485; this.radius = 10;
+      this.x = 0; this.y = 0; this.z = 485; this.radius = 10;
       this.rightX = 1; this.rightZ = 0;
       this.next = Object.create(null);
     }
@@ -332,11 +332,41 @@ const StormAudio = (() => {
     reset() {
       for (const source of this.voices) source.stop();
       this.voices.clear();
+      this.stopRotors();
+      this.y=0;
       this.next = Object.create(null);
       this.nextSiren = 1.4;
       this.lastSweep=0;
       if(this.ctx&&this.motorGain)this.motorGain.gain.setTargetAtTime(0,this.ctx.currentTime,.02);
       this.last = -1;
+    }
+    stopRotors() {
+      if(!this.rotors)return;
+      const now=this.ctx.currentTime;
+      this.rotors.gain.gain.setTargetAtTime(0,now,.021);
+      for(const motor of this.rotors.motors)motor.stop(now+.15);
+      this.rotors=null;
+    }
+    fly(drone,wind,now) {
+      // Two slightly mismatched rotor pairs. Blade passage is stronger
+      // than shaft rotation, with a soft rolloff above the second harmonic.
+      if(!this.rotors){
+        const ctx=this.ctx,gain=ctx.createGain(),motors=[ctx.createOscillator(),ctx.createOscillator()];
+        this.rotorWave??=ctx.createPeriodicWave(new Float32Array(8),new Float32Array([0,.5,1,.42,.22,.12,.07,.04]));
+        gain.gain.value=0;gain.connect(this.bus);
+        for(const motor of motors){
+          motor.setPeriodicWave(this.rotorWave);motor.frequency.value=94;
+          motor.connect(gain);motor.start();
+        }
+        this.rotors={gain,motors};
+        this.motorGain.gain.setTargetAtTime(0,now,.035);
+      }
+      const load=clamp(.1+Math.hypot(drone.vx,drone.vz)/50+drone.vy/27+wind/650);
+      const hz=127+75*load+1.6*Math.sin(4.5*now);
+      const {gain,motors}=this.rotors;
+      motors[0].frequency.setTargetAtTime(hz,now,.084);
+      motors[1].frequency.setTargetAtTime(hz+3+2*load+.9*Math.sin(7*now),now,.078);
+      gain.gain.setTargetAtTime(.014+.011*load,now,.075);
     }
     play(name, volume, rate, pan, delay) {
       const ctx = this.ctx, source = ctx.createBufferSource(), gain = ctx.createGain();
@@ -360,34 +390,42 @@ const StormAudio = (() => {
       const dx = (e.x ?? this.x)-this.x, dz = (e.z ?? this.z)-this.z;
       const width = 19 + this.radius*.84;
       const offset = (this.rightX*dx + this.rightZ*dz);
-      const pan = major ? 0 : .91*Math.tanh(offset/width);
-      const distance = Math.hypot(dx,dz);
+      const pan = major ? 0 : .91*Math.tanh(offset/(width+.45*this.y));
+      const distance = Math.hypot(dx,dz,this.y);
       const volume = onboard ? (name==='wipe'?.21:name==='deploy'?.55:.66) : major ? (name==='thunder' ? .49 : .57)
         : (.18+.42*power) / (1+.41*distance/width);
       const rate = major ? 1 : 1.13 + .23*(Math.random()-.5) - .26*power;
       this.play(name,volume,rate,pan, name==='thunder' ? .31 : Math.random()*.014);
     }
-    update(sim,dt,chaser,right,rig) {
+    update(sim,dt,chaser,right,rig,drone) {
       if (!this.active) return;
-      this.x = rig?.x??sim.x; this.z = rig?.z??sim.z; this.radius = rig?15:sim.radius;
-      this.rightX = right?.x ?? 1; this.rightZ = right?.z ?? 0;
       const t = sim.time;
       if (t < this.last) this.reset();
-      if (t-this.last < .044) return;
+      const listener=drone||rig||sim;
+      this.x=listener.x; this.y=drone?.y??0; this.z=listener.z; this.radius=rig?15:sim.radius;
+      this.rightX = right?.x ?? (drone?Math.cos(drone.yaw):1);
+      this.rightZ = right?.z ?? (drone?Math.sin(drone.yaw):0);
+      if (t-this.last < .044 && !!drone===!!this.rotors) return;
       this.last = t;
       const now = this.ctx.currentTime;
-      const power = clamp((sim.mph-65)/195), speed = clamp(Math.hypot(sim.vx,sim.vz)/28);
+      const power = clamp((sim.mph-65)/195);
+      const speed = drone?clamp(Math.hypot(drone.vx,drone.vy,drone.vz)/32):clamp(Math.hypot(sim.vx,sim.vz)/28);
       const gust = 1+.09*Math.sin(1.18*t)+.077*Math.sin(3.25*t)+.22*sim.burst;
-      const cabin = chaser ? 1 : 0;
-      if(rig){
+      const cabin = chaser&&!drone ? 1 : 0;
+      const wind = drone?Intercept.wind(sim,this.x,this.z).wind:rig?.air.wind;
+      if(drone)this.fly(drone,wind,now);
+      else if(this.rotors)this.stopRotors();
+      if(rig&&!drone){
         const velocity=Math.abs(rig.speed),gear=velocity<10?1:velocity<19?1.65:velocity<28?2.31:2.86;
         this.engine.playbackRate.setTargetAtTime(.96+velocity*.18/gear+.12*Math.abs(rig.pedal),now,.089);
         this.motorGain.gain.setTargetAtTime(.077+.088*Math.abs(rig.pedal)+.021*velocity/30,now,.076);
+      }
+      if(rig){
         const sweep=Math.floor(rig.wiper*2);
         if(sweep!==this.lastSweep&&cabin)this.event({type:'wipe'});
         this.lastSweep=sweep;
       }
-      this.air.frequency.setTargetAtTime(chaser ? 3600 : 11000,now,.12);
+      this.air.frequency.setTargetAtTime(cabin ? 3600 : 11000,now,.12);
       for (const {source,gain,side,layer} of this.beds) {
         const swirl = side*Math.sin((1.77-.85*power)*t+.41*Math.sin(.57*t));
         let v,rate;
@@ -401,12 +439,12 @@ const StormAudio = (() => {
           v = .013 + .035*cabin + .009*speed + .009*power;
           rate = .91;
         }
-        if(rig&&layer!=='rain')v*=.44+1.19*clamp(rig.air.wind/105)+(rig.offroad?.22:0);
+        if(rig&&layer!=='rain')v*=.44+1.19*clamp(wind/105)+(!drone&&rig.offroad?.22:0);
         gain.gain.setTargetAtTime(v*gust*(1+swirl*.19),now,.083);
         source.playbackRate.setTargetAtTime(rate + .027*side + .035*swirl,now,.16);
       }
       if (t>=this.nextSiren) {
-        const range = Math.hypot(this.x,this.z);
+        const range = Math.hypot(this.x,this.z,this.y);
         if (range < 700 && this.voices.size < 20) {
           const pan = -.47*Math.tanh((this.x*this.rightX+this.z*this.rightZ)/200);
           this.play('siren',.084+.07*clamp(1-range/620),.96+.08*Math.random(),pan,0);

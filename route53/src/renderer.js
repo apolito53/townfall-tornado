@@ -521,6 +521,13 @@ const makeRenderer = canvas => {
     temporal=film&&q>.57&&!opts.still;
     if(bw!==w||bh!==h||allocatedHDR!==(film&&hdr)||temporal!==hasMotion){resize(w,h);bw=w;bh=h}
     const fwd=norm(minus(aim,eye)),right=norm(cross(fwd,[0,1,0])),up=cross(right,fwd);
+    if(cam.roll){
+      const c=Math.cos(cam.roll),s=Math.sin(cam.roll);
+      for(let i=0;i<3;i++){
+        const r=right[i];
+        right[i]=r*c-up[i]*s;up[i]=up[i]*c+r*s;
+      }
+    }
     const ty=Math.tan(fov*Math.PI/360),tx=ty*w/h;
     const near=opts.inside?.085:eye[1]<6?.2:Math.min(3,eye[1]*.018+.32),far=6000;
     const matrix=vp(eye,right,up,fwd,1/tx,1/ty,(far+near)/(far-near),-2*far*near/(far-near));
@@ -553,9 +560,11 @@ const makeRenderer = canvas => {
     const drawRange= q<.25?770:q<.6?1110:1550;
     const rearX=opts.inside?-Math.sin(opts.rig.heading):0,rearZ=opts.inside?Math.cos(opts.rig.heading):0;
     function visible(x,z,r=2,object){
-      // A swinging boom can sit inside a roadside crown. Cull foliage
-      // intersecting the close camera or the short boom back to the bed.
-      if(opts.rig&&object?.kind==='tree'){
+      // Only the truck camera needs a clear line all the way to the bed.
+      // At low altitude the scout can brush through a single tree crown.
+      if(opts.drone&&object?.kind==='tree'&&eye[1]<object.height+.5&&
+         (x-eye[0])**2+(z-eye[2])**2<(object.r+.4)**2)return false;
+      if(opts.rig&&!opts.drone&&object?.kind==='tree'){
         const dx=opts.rig.x-eye[0],dz=opts.rig.z-eye[2];
         const t=Math.min(1,Math.max(0,((x-eye[0])*dx+(z-eye[2])*dz)/(dx*dx+dz*dz+.001)));
         const miss=(x-eye[0]-dx*t)**2+(z-eye[2]-dz*t)**2;
@@ -565,7 +574,7 @@ const makeRenderer = canvas => {
       if(opts.inside&&dist2<(240+r)**2&&Math.abs(dx*rearZ-dz*rearX)<.78*(dx*rearX+dz*rearZ)+2*r)return true;
       if(dist2>(drawRange+r)*(drawRange+r)&&r<9)return false;
       const ahead=dx*fwd[0]+dz*fwd[2]-eye[1]*fwd[1];
-      return Math.abs(dx*right[0]+dz*right[2])<=Math.max(0,ahead)*tx+2*r+60 && ahead>-r-60 || Math.abs(s.x-x)<span&&Math.abs(s.z-z)<span;
+      return Math.abs(dx*right[0]-eye[1]*right[1]+dz*right[2])<=Math.max(0,ahead)*tx+2*r+60 && ahead>-r-60 || Math.abs(s.x-x)<span&&Math.abs(s.z-z)<span;
     }
     if(town!==lastTown){lastTown=town;scenery=town.scenery.slice().sort((a,b)=>a[2]-b[2])}
     for(let a of scenery)if(visible(a[1],a[3],Math.max(a[4],a[6])))put(...a);
