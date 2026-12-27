@@ -99,11 +99,12 @@ select{padding:4px 9px}
 .stats b{font-size:21px}
 #path{width:100%;border-radius:6px}
 #hiddenHud,#perf{position:fixed;left:50%;transform:translateX(-50%);bottom:var(--bottom);z-index:2}
-#hiddenHud{opacity:0;transition:.2s}
-#hiddenHud:hover,#hiddenHud:focus-within{opacity:1}
+#hiddenHud{transition:opacity .2s}
+#hiddenHud.idle:not(:hover):not(:focus-within){opacity:0;pointer-events:none}
+.touch #hiddenHud kbd{display:none}
 #perf{font:12px monospace;padding:7px;background:#000a;pointer-events:none;bottom:86px}
 @media(hover:hover){button:hover,#controls button:hover{background:#344858}button.main:hover{background:#ffd072}#guide:hover{color:var(--amber)}}
-@media(pointer:coarse){#stick{display:block}kbd,.binds{display:none}#hiddenHud{opacity:.65}#hint{left:50%;bottom:calc(var(--bottom) + 146px);transform:translateX(-50%);width:max-content;max-width:90%;text-align:center}}
+@media(pointer:coarse){#stick{display:block}kbd,.binds{display:none}#hint{left:50%;bottom:calc(var(--bottom) + 146px);transform:translateX(-50%);width:max-content;max-width:90%;text-align:center}}
 @media(max-width:850px){#meter{width:160px;padding:9px}#ef{font-size:28px}#score{font-size:14px}#velocity{font-size:21px}#card{width:114px}#home{width:44vw}.location{font-size:10px;gap:7px}#actions button{padding:0 12px}#hint{font-size:12px}#feed{top:calc(var(--top) + 96px)}#objective{padding:8px}#task{font-size:12px}}
 @media(max-width:680px) and (orientation:portrait){
   #home{display:flex;flex-direction:column;inset:calc(var(--top) + 68px) 6vw calc(var(--bottom) + 20px);transform:none;width:auto;align-items:center}

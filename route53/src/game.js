@@ -121,6 +121,21 @@ function townfall(){
     const choice=tripLinks.get(location.hash);
     if(state==='menu'&&choice){launchOnPlay=location.hash==='#fpv';trip=choice;setMode('chaser')}
   });
+  let restoreTimer;
+  function revealRestore(){
+    const panel=$('hiddenHud');
+    panel.classList.remove('idle');
+    if(coarse)return;
+    clearTimeout(restoreTimer);
+    restoreTimer=setTimeout(()=>panel.classList.add('idle'),3000);
+  }
+  function syncHud(){
+    $('controls').hidden=!['menu','playing'].includes(state)||hide;
+    $('hud').hidden=state!=='playing'||hide;
+    $('hiddenHud').hidden=state!=='playing'||!hide;
+    if(!$('hiddenHud').hidden)revealRestore();
+    else clearTimeout(restoreTimer);
+  }
   function screen(name){
     state=name;
     $('cover').hidden=true;
@@ -128,12 +143,12 @@ function townfall(){
     $('splitView').hidden=name!=='compare';
     if(name==='compare')$('perf').hidden=true;
     $('photo').hidden=name!=='photo';
-    $('controls').hidden=!['menu','playing'].includes(name)||hide;
+    // A clean shot ends when we resume or switch between truck and drone.
+    if(name==='playing'&&rig)hide=false;
+    syncHud();
     $('cab').hidden=!rig||!!drone||!['playing','paused','result'].includes(name);
     $('fieldUI').hidden=!rig||!!drone;
     $('droneUI').hidden=!drone;
-    $('hud').hidden=name!=='playing'||hide;
-    $('hiddenHud').hidden=name!=='playing'||!hide;
     $('pause').hidden=name!=='playing';
     $('overlay').hidden=name==='playing'||name==='menu'||name==='photo'||name==='compare';
     $('overlay').scrollTop=0;
@@ -414,6 +429,12 @@ function townfall(){
       orbit.x=e.clientX;orbit.y=e.clientY;viewDirty=true;return;
     }
     if(rig&&orbit?.id===e.pointerId){
+      // A tap on a clean FPV feed restores the controls. Ignore contact
+      // jitter so a tap doesn't also break the lock on the funnel.
+      if(orbit.restore){
+        if(Math.hypot(e.clientX-orbit.x,e.clientY-orbit.y)<5)return;
+        orbit.restore=false;
+      }
       // Mouse turns the camera. A finger drags the scenery beneath it.
       // Use the active pointer, since a touchscreen can also have a mouse.
       const touch=e.pointerType==='touch',sign=touch?-1:1;
@@ -442,13 +463,21 @@ function townfall(){
     }
     if(state!=='playing'||(rig&&orbit))return;
     display.setPointerCapture(e.pointerId);
-    if(rig||e.button===2||joystick)orbit={id:e.pointerId,x:e.clientX,y:e.clientY,yaw:0,tilt:0};
+    if(rig||e.button===2||joystick)orbit={id:e.pointerId,x:e.clientX,y:e.clientY,yaw:0,tilt:0,
+      restore:!!drone&&hide&&e.button===0};
     else stick(e);
   };
-  display.onpointermove=drag;
+  display.onpointermove=e=>{
+    if(hide&&state==='playing'&&!coarse&&!e.buttons)revealRestore();
+    drag(e);
+  };
   display.onlostpointercapture=display.onpointercancel=display.onpointerup=e=>{
     if(joystick?.id===e.pointerId){joystick=null;$('nub').style.transform='none'}
-    if(orbit?.id===e.pointerId)orbit=null;
+    if(orbit?.id===e.pointerId){
+      const restore=orbit.restore&&e.type==='pointerup'&&Math.hypot(e.clientX-orbit.x,e.clientY-orbit.y)<5;
+      orbit=null;
+      if(restore&&hide)toggleHud();
+    }
   };
   display.onwheel=e=>{
     if(state==='photo'){
@@ -470,8 +499,7 @@ function townfall(){
     if(state!=='playing')return;
     hide=!hide;
     if(hide&&rig&&coarse)release();
-    $('controls').hidden=$('hud').hidden=hide;
-    $('hiddenHud').hidden=!hide;
+    syncHud();
   }
   function handleKey(e){
     const k=e.code;
@@ -505,7 +533,7 @@ function townfall(){
     if(k==='KeyN')setNight(!night);
     if(k==='KeyF')full();
     if(k==='KeyC')toggleCamera();
-    if(k==='KeyH')toggleHud();
+    if(k==='KeyH'&&!e.ctrlKey&&!e.metaKey&&!e.altKey)toggleHud();
     if(k==='F3'){e.preventDefault();$('perf').hidden=!$('perf').hidden}
     if(k==='Enter'&&state==='menu'&&e.target.tagName!=='BUTTON')play();
     if(state!=='playing')return;

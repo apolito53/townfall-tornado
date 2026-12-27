@@ -93,7 +93,10 @@ async function mobile(page,advance){
   };
   const touch=async(type,...points)=>{
     await control.send('Input.dispatchTouchEvent',{type,touchPoints:points.map((p,i)=>({...p,id:i+1}))});
-    if(type==='touchMove')await page.evaluate(()=>new Promise(resolve=>requestAnimationFrame(()=>resolve())));
+    // Chromium may batch both movement and cancellation. Give it a frame
+    // to deliver the events before running several seconds of physics.
+    if(type==='touchMove'||type==='touchCancel')
+      await page.evaluate(()=>new Promise(resolve=>requestAnimationFrame(()=>resolve())));
   };
   const stick=await center('flightStick'),forward={...stick,y:stick.y-50},up=await center('liftUp');
   const start=await advance(120); // let the automatic takeoff finish
@@ -120,6 +123,16 @@ async function mobile(page,advance){
   assert.ok(tracked.tracking&&tracked.aligned,'Tap to reacquire the storm');
   console.log('PASS  Simultaneous stick, altitude and look controls, cancellation and storm tracking');
 
+  await page.keyboard.press('h');
+  assert.ok(!await page.locator('#flightStick').isVisible());
+  await touch('touchStart',look);await touch('touchCancel');
+  assert.ok(await page.locator('#restore').isVisible(),'Cancellation is not a tap');
+  await page.touchscreen.tap(look.x,look.y);
+  assert.ok(await page.locator('#flightStick').isVisible()&&(await advance()).tracking,
+    'Tap the clean feed to restore touch controls without losing the storm');
+  await page.keyboard.press('h');await tap('restore');
+  assert.ok(await page.locator('#landDrone').isVisible(),'Show HUD returns the truck button');
+
   await touch('touchStart',stick);await touch('touchMove',forward);
   // Keep the pointer down through pause and resume. A release here would
   // hide a stuck stick if the game's pause handler failed to clear input.
@@ -141,6 +154,30 @@ async function desktop(page,advance){
   await page.locator('#play').click();
   const linked=await advance(60);
   assert.ok(linked.trip==='drive'&&linked.flying&&linked.tracking,'#fpv starts in Free Drive flight');
+  const panel=page.locator('#hiddenHud'),flight=page.locator('#landDrone');
+  await key('Control+h');
+  assert.ok(await flight.isVisible(),'Browser shortcuts do not hide the HUD');
+  await key('h');
+  assert.ok(!await flight.isVisible()&&await panel.isVisible()&&await panel.evaluate(e=>getComputedStyle(e).opacity==='1'),
+    'Show HUD is immediately visible without hunting for it');
+  await page.waitForFunction(()=>getComputedStyle(document.querySelector('#hiddenHud')).opacity==='0',null,{timeout:6500});
+  assert.equal(await panel.evaluate(e=>getComputedStyle(e).pointerEvents),'none');
+  await page.mouse.move(135,260);
+  await page.waitForFunction(()=>getComputedStyle(document.querySelector('#hiddenHud')).opacity==='1');
+  await page.locator('#restore').click();
+  assert.ok(await flight.isVisible(),'Moving the mouse reveals the working restore button');
+  await key('h');
+  await page.mouse.move(135,260);await page.mouse.down();await page.mouse.move(280,320);await page.mouse.up();
+  assert.ok(!await flight.isVisible()&&!(await advance()).tracking,'A drag still aims in clean view');
+  await page.mouse.click(280,320);
+  assert.ok(await flight.isVisible(),'Click to restore');
+  await key('h');await key('Escape');await key('Escape');
+  assert.ok(await flight.isVisible(),'Resuming restores controls');
+  await key('h');await key('g');
+  assert.ok(await page.locator('#launchDrone').isVisible(),'Landing restores the truck controls');
+  await key('h');await key('g');
+  assert.ok(await flight.isVisible(),'Launch restores the drone controls');
+  console.log('PASS  FPV HUD recovery by mouse, touch, pause and vehicle change');
   await page.locator('#landDrone').click();
   assert.ok((await advance()).driving&&await page.locator('#launchDrone').isVisible());
   await key('g');await key('q');

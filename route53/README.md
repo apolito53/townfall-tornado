@@ -65,6 +65,8 @@ The drone takes off above the pickup and tracks the funnel. Push sideways to cir
 | Toggle storm tracking | Q | Track |
 | Return to the cab | G | Truck |
 
+Press **H** for a clean view. Press **H** again or tap anywhere on the flight view to bring back the controls. Dragging still aims the camera. On desktop, move the mouse to reveal **Show HUD** again after it fades. Resuming a chase or switching between the truck and drone also restores the controls.
+
 Dragging switches off tracking and keeps your chosen angle when you release. The truck brakes on launch. The storm, probes and clock keep running, so watch the truck health indicator next to the range. In replays the truck follows the original drive and you can fly your own path.
 
 ## Compare graphics
